@@ -168,9 +168,12 @@ else()
 endif()
 
 #
-# anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: at the merge of
-# https://github.com/pgit/anyhttp/pull/62, with which server::Config says what to offer over TLS,
-# for the tests of DNS over HTTPS on HTTP/1.1. https://github.com/pgit/anyhttp/pull/61 before that
+# anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: at
+# https://github.com/pgit/anyhttp/pull/66, with which a submit() over HTTP/3 waits for the server
+# to allow another stream where nothing of the session is held any more -- DNS over HTTPS on HTTP/3
+# at the server's limit. https://github.com/pgit/anyhttp/pull/62 before that has server::Config say
+# what to offer over TLS, for the tests of DNS over HTTPS on HTTP/1.1, and
+# https://github.com/pgit/anyhttp/pull/61 before that
 # has client::Config and quic::Config take the local address as a string and the port apart from
 # it, and https://github.com/pgit/anyhttp/pull/59 has client::Config take a local address and be
 # told not to verify the certificate, as DNS over HTTPS needs. Before that,
@@ -209,7 +212,7 @@ if (C_ARES_ASYNC_ANYHTTP)
         FetchContent_Declare(
             anyhttp
             GIT_REPOSITORY https://github.com/pgit/anyhttp.git
-            GIT_TAG 736fa4810b7d4d5503f47fadb6df8cda0280206f
+            GIT_TAG e75cb2224408ca597ac1e87a5eb2a3988bfa9153
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
     elseif (DEFINED ANYHTTP_API AND NOT ANYHTTP_API STREQUAL C_ARES_ASYNC_API)
