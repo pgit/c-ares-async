@@ -244,8 +244,8 @@ itself:
    :end-before: // [keylog-end]
 
 The file is created with mode 0600, because whoever can read it can read the traffic, and a
-resolver whose file cannot be written cannot be made. DNS over HTTPS is the exception on Corosio,
-where nothing is logged, see :ref:`keylog`.
+resolver whose file cannot be written cannot be made. DNS over HTTPS over HTTP/2 or HTTP/1.1 is
+the exception on Corosio, where nothing is logged, see :ref:`keylog`.
 
 .. _logging:
 

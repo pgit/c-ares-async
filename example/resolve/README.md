@@ -168,8 +168,8 @@ servers to FILE, in the key log format that Wireshark reads as its "(Pre)-Master
 filename", and `SSLKEYLOGFILE` does the same, as for curl and browsers -- with `--dot`, `--doq` or
 `--doh`, and nothing without them. The file is created with mode 0600, because whoever can read it
 can read the traffic, and a file that can't be written stops the run before any lookup. On Corosio,
-`--doh` logs nothing: Corosio's TLS stream does not let anyhttp at its TLS library, which anyhttp
-warns of on every connection.
+`--doh` logs nothing but with `--doh-http3`: Corosio's TLS stream does not let anyhttp at its TLS
+library, which anyhttp warns of on every connection, and HTTP/3 goes over QUIC instead.
 
 ```sh
 $ SSLKEYLOGFILE=keys.log build/example/resolve/resolve --doq --server dns.adguard-dns.com www.example.com

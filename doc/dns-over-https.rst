@@ -30,10 +30,17 @@ server, ``/dns-query`` unless told otherwise, which is where most servers have i
 SNI, and :cpp:member:`tls_options::verify` can turn the check off, for testing.
 
 ALPN offers ``h2`` and ``http/1.1``, and the session speaks what the server picks, HTTP/2 wherever
-it has it. Without :cpp:member:`tls_options::http2`, ``http/1.1`` is all that ALPN offers, and the
-session speaks HTTP/1.1 with any server -- one query at a time, see below. That is for a server
-whose HTTP/2 is not to be relied on, or for seeing what its HTTP/1.1 does; ``--doh-http1`` is the
-example's for it.
+it has it. :cpp:member:`tls_options::http` says otherwise:
+
+* :cpp:enumerator:`http_version::http1` has ALPN offer ``http/1.1`` alone, and the session speaks
+  HTTP/1.1 with any server -- one query at a time, see below. That is for a server whose HTTP/2 is
+  not to be relied on, or for seeing what its HTTP/1.1 does; ``--doh-http1`` is the example's for
+  it.
+* :cpp:enumerator:`http_version::http3` speaks HTTP/3, over QUIC to the same address and port, on
+  UDP rather than TCP -- what a server advertises with ``alpn=h3`` in its SVCB or HTTPS record (RFC
+  9461), as ``dns.quad9.net`` does. ``--doh-http3`` is the example's for it. It is HTTP/3 or
+  nothing: where UDP does not get through, or the server has no HTTP/3, the connection fails, and
+  there is no falling back to TCP, as a browser would.
 
 Without ``C_ARES_ASYNC_ANYHTTP``, :cpp:member:`tls_options::https` makes the constructor throw
 :cpp:type:`system_error` with ``errc::operation_not_supported``, and with
@@ -66,17 +73,19 @@ HTTPS:
    c-ares <--[len][answer]-- arecvfrom() <-- bridge <-- 200, ID put back   <-- server
 
 * ``aconnect()`` comes back at once, and starts the session with the server, offering HTTP/2 and
-  HTTP/1.1 by ALPN, or HTTP/1.1 alone. The queries that c-ares sends in the meantime wait in the bridge until it is
+  HTTP/1.1 by ALPN, or HTTP/1.1 alone -- or HTTP/3, over QUIC. The queries that c-ares sends in the meantime wait in the bridge until it is
   there.
 * ``abind()`` comes before that where the resolver has a local address of the socket's family, see
-  :cpp:func:`resolver::set_local_address`, and anyhttp binds its TCP socket to it then.
+  :cpp:func:`resolver::set_local_address`, and anyhttp binds its TCP socket to it then, or its UDP
+  socket for HTTP/3.
 * ``asendto()`` takes all that c-ares sends, and cuts it into its messages. Each one goes out as
   the body of a ``POST`` of its own, without the two bytes of length that DNS over TCP has in front
   of it, and with a message ID of 0, which a cache can take for the same question each time
   (section 4.1). The answer is the body of the response, which gets the ID back that c-ares chose,
   and its two bytes of length, and waits in the bridge for ``arecvfrom()``.
 * One coroutine submits the requests, in the order the queries came. Where the session has as many
-  out as the server allows -- ``SETTINGS_MAX_CONCURRENT_STREAMS`` over HTTP/2 -- anyhttp says so
+  out as the server allows -- ``SETTINGS_MAX_CONCURRENT_STREAMS`` over HTTP/2, the streams QUIC
+  allows over HTTP/3 -- anyhttp says so
   with ``would_block`` rather than waiting, and the next query waits in the bridge for an answer to
   come in. Over HTTP/1.1 it is one at a time, the answer included.
 * Until the server's ``SETTINGS`` are in, the session does not know that limit, and sends what it
@@ -96,7 +105,7 @@ a while, say -- from the next query, which the session cannot take: that query g
 on a connection made for it.
 
 What c-ares gets from ``asocket()`` is no socket, as for DNS over QUIC, and for the same reason:
-the socket is anyhttp's, under a TLS session and HTTP/2, and its readiness says nothing about an
+the socket is anyhttp's, under a TLS session and HTTP/2 -- or QUIC and HTTP/3 -- and its readiness says nothing about an
 answer being there. The bridge says that itself, with the descriptor of the transport's that the
 resolver waits on.
 
@@ -127,15 +136,16 @@ What is not there
 * **GET.** Section 4.1 has a query go out as ``GET`` as well, with the message in the URL, which
   an HTTP cache can keep and give to the next client that asks the same. Every server has to take
   ``POST``, and that is what the queries go out as here.
-* **HTTP/3**, which anyhttp's client has. A server says so with ``Alt-Svc``, or in its HTTPS
-  record, and a resolver is the wrong place to follow either: it is told where its servers are.
+* **Following a server to HTTP/3.** A server says it has HTTP/3 with ``Alt-Svc``, or in its HTTPS
+  record, and a resolver is the wrong place to follow either: it is told where its servers are, and
+  :cpp:member:`tls_options::http` how to speak to them.
 * **Padding** (section 8.1, RFC 8467), as for DNS over QUIC.
 * **The cache headers.** Section 5.1 has a response say how long it may be cached, which c-ares
   takes from the TTLs instead.
 * **Installing,** as for DNS over QUIC: ``c_ares_async::anyhttp`` is not installed.
-* **A key log on Corosio.** :cpp:member:`tls_options::keylog_file` logs the secrets of DNS over
-  HTTPS on Asio only: Corosio's TLS stream does not let anyhttp at its ``SSL_CTX``, see
-  :ref:`keylog`.
+* **A key log over TCP on Corosio.** :cpp:member:`tls_options::keylog_file` logs the secrets of
+  HTTP/2 and HTTP/1.1 on Asio only: Corosio's TLS stream does not let anyhttp at its ``SSL_CTX``,
+  see :ref:`keylog`. HTTP/3 is logged on either runtime.
 
 The messages are what they are for DNS over QUIC, with ``DoH`` in place of ``DoQ``. A certificate
 that is not taken is a connection that failed, here for ``--tls-hostname dns.google`` on 1.1.1.1,

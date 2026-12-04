@@ -140,6 +140,7 @@ struct fake_dns_server::state : std::enable_shared_from_this<fake_dns_server::st
    std::uint64_t https_max_streams = 100;
    std::vector<anyhttp::Protocol> https_protocols; // what the server offers over TLS
    unsigned https_status = 0; // that every request is answered with, where not 0
+   std::string https_status_body; // and its body
    std::string https_content_type = "application/dns-message";
    bool https_hold = false;
    std::vector<std::pair<anyhttp::server::Request, anyhttp::server::Response>> https_held;
@@ -650,15 +651,15 @@ void fake_dns_server::use_https(const anyhttp::Executor& executor,
    m_state->https_certificate = certificate;
    m_state->https_path = std::move(path);
    m_state->https_max_streams = max_streams;
-   m_state->https_protocols = protocol == anyhttp::Protocol::h2
-                                 ? std::vector{anyhttp::Protocol::h2, anyhttp::Protocol::h1}
-                                 : std::vector{anyhttp::Protocol::h1};
+   m_state->https_protocols = protocol == anyhttp::Protocol::h1
+                                 ? std::vector{anyhttp::Protocol::h1}
+                                 : std::vector{anyhttp::Protocol::h2, anyhttp::Protocol::h1};
    m_state->listen_https(executor, 0);
 }
 
 //
 // anyhttp's server reads its certificate from files, once, when it is made -- and it listens on
-// UDP for HTTP/3 as well, which nothing here asks for.
+// UDP for HTTP/3 as well, on the same port, whatever it offers over TLS on TCP.
 //
 void fake_dns_server::state::listen_https(const anyhttp::Executor& executor, std::uint16_t port)
 {
@@ -706,7 +707,11 @@ void fake_dns_server::restart_https()
    m_state->listen_https(executor, port);
 }
 
-void fake_dns_server::set_https_status(unsigned status) { m_state->https_status = status; }
+void fake_dns_server::set_https_status(unsigned status, std::string body)
+{
+   m_state->https_status = status;
+   m_state->https_status_body = std::move(body);
+}
 
 void fake_dns_server::set_https_content_type(std::string type)
 {
@@ -760,7 +765,9 @@ anyhttp::Task<void> fake_dns_server::state::serve_https(std::shared_ptr<state> s
 
    if (self->https_status != 0)
    {
-      co_await respond(self->https_status, {}, {});
+      const auto& body = self->https_status_body;
+      co_await respond(self->https_status, body.empty() ? "" : "text/html",
+                       std::vector<unsigned char>(body.begin(), body.end()));
       co_return;
    }
 

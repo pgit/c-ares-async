@@ -105,10 +105,11 @@ opens the file again on every connect and fails the connect where it cannot. The
 once when it is made, as it does for DNS over TLS, so that a bad name does not look like a server
 that is not there, query after query.
 
-On Corosio, DNS over HTTPS is not logged. anyhttp's HTTP client goes over Corosio's TLS stream,
-which makes its ``SSL_CTX`` on the first handshake and does not hand it out, so there is nothing to
-install the callback on. anyhttp warns of that in its own log, on every connection, and goes on
-without. DNS over QUIC is logged all the same: anyhttp's QUIC has an ``SSL_CTX`` of its own.
+On Corosio, DNS over HTTPS over HTTP/2 or HTTP/1.1 is not logged. anyhttp's HTTP client goes over
+Corosio's TLS stream there, which makes its ``SSL_CTX`` on the first handshake and does not hand it
+out, so there is nothing to install the callback on. anyhttp warns of that in its own log, on every
+connection, and goes on without. DNS over QUIC, and DNS over HTTPS over HTTP/3, are logged all the
+same: anyhttp's QUIC has an ``SSL_CTX`` of its own.
 
 :src:`example/resolve` takes ``--keylog FILE``, or ``SSLKEYLOGFILE`` without it:
 
