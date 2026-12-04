@@ -12,6 +12,14 @@
 namespace c_ares_async
 {
 
+/** Which HTTP DNS over HTTPS speaks, see @ref c_ares_async::tls_options::http. */
+enum class http_version
+{
+   http1, ///< HTTP/1.1, over TLS on TCP: ALPN offers `http/1.1` alone
+   http2, ///< HTTP/2, over TLS on TCP -- or HTTP/1.1, where the server picks that in ALPN
+   http3 ///< HTTP/3, over QUIC on UDP: ALPN offers `h3`, and there is nothing to fall back to
+};
+
 /** Whether a @ref resolver uses DNS over TLS (RFC 7858), DNS over QUIC
     (RFC 9250) or DNS over HTTPS (RFC 8484), and how.
 
@@ -19,7 +27,7 @@ namespace c_ares_async
     to put a TLS session under the TCP connections that c-ares opens, which
     is all it takes to turn DNS over TCP into DNS over TLS -- or to have a
     QUIC connection answer for them, one stream per query, which makes it
-    DNS over QUIC, or an HTTP/2 session, one request per query, which makes
+    DNS over QUIC, or an HTTP session, one request per query, which makes
     it DNS over HTTPS.
  */
 struct tls_options
@@ -40,7 +48,7 @@ struct tls_options
    /** With @ref enabled, sends the queries as HTTPS requests rather than
        over TLS: DNS over HTTPS, each query a POST to @ref path, on TCP port
        443, with the same @ref hostname and @ref verify. HTTP/2, or HTTP/1.1
-       where that is all the server speaks, or all that @ref http2 allows.
+       where that is all the server speaks -- or what @ref http says.
 
        Only where the library is built with it, with anyhttp's HTTP client,
        as for @ref quic. It is the one or the other: a resolver asked for
@@ -83,8 +91,8 @@ struct tls_options
        the logger gets for the handshake.
 
        Only for DNS over TLS: DNS over QUIC has `doq` and DNS over HTTPS has
-       `h2` or `http/1.1`, which they cannot do without -- see @ref http2
-       for which of those.
+       `h3`, `h2` or `http/1.1`, which they cannot do without -- see
+       @ref http for which of those.
     */
    bool alpn = true;
 
@@ -94,14 +102,23 @@ struct tls_options
     */
    std::string path = "/dns-query";
 
-   /** With @ref https, whether ALPN offers `h2` ahead of `http/1.1`, and
-       the session speaks what the server picks of the two. Without it,
-       `http/1.1` is all that is offered, and HTTP/1.1 all that is spoken,
-       with a server that would have HTTP/2 as well: one request at a time,
-       its answer included. That is for a server whose HTTP/2 is not to be
-       relied on, or for seeing what its HTTP/1.1 does.
+   /** With @ref https, which HTTP the queries go over.
+
+       @ref http_version::http2, the default, has ALPN offer `h2` ahead of
+       `http/1.1`, and the session speaks what the server picks of the two.
+
+       @ref http_version::http1 offers `http/1.1` alone, so the session
+       speaks HTTP/1.1 with a server that would have HTTP/2 as well: one
+       request at a time, its answer included. That is for a server whose
+       HTTP/2 is not to be relied on, or for seeing what its HTTP/1.1 does.
+
+       @ref http_version::http3 speaks HTTP/3, over QUIC on the same port,
+       UDP rather than TCP -- what a server advertises as `alpn=h3` in its
+       SVCB or HTTPS record (RFC 9461). It is HTTP/3 or nothing: where UDP
+       does not get through, or the server has no HTTP/3, the connection
+       fails, and there is no falling back to TCP, as a browser would.
     */
-   bool http2 = true;
+   http_version http = http_version::http2;
 };
 
 } // namespace c_ares_async

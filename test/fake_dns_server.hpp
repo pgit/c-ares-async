@@ -156,8 +156,9 @@ public:
    //
    // Starts serving DNS over HTTPS on a port of its own, the server presenting 'certificate',
    // answering POSTs to 'path', and allowing a client 'max_streams' requests at once over HTTP/2.
-   // 'protocol' is the most it speaks: HTTP/2 and HTTP/1.1, preferring HTTP/2, or HTTP/1.1 only,
-   // as a server without HTTP/2 does. On 'executor', as for use_quic().
+   // 'protocol' is the most it speaks over TLS on TCP: HTTP/2 and HTTP/1.1, preferring HTTP/2, or
+   // HTTP/1.1 only, as a server without HTTP/2 does -- h3 is the same as h2 here, as HTTP/3 is
+   // served over QUIC on the same port in either case. On 'executor', as for use_quic().
    //
    void use_https(const anyhttp::Executor& executor, const test_certificate& certificate,
                   std::string path = "/dns-query", std::uint64_t max_streams = 100,

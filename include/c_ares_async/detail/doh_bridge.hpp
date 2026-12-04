@@ -3,8 +3,9 @@
 
 //
 // DNS over HTTPS (RFC 8484) on a socket of the anyhttp transport, with anyhttp's HTTP client: one
-// HTTP/2 session for the TCP connection c-ares believes it has, and a POST of its own for every
-// query. Only where C_ARES_ASYNC_ANYHTTP is 1, as the transport.
+// HTTP/2 session for the TCP connection c-ares believes it has -- or HTTP/1.1, or HTTP/3 over QUIC,
+// see tls_options::http -- and a POST of its own for every query. Only where C_ARES_ASYNC_ANYHTTP
+// is 1, as the transport.
 //
 // https://www.rfc-editor.org/rfc/rfc8484
 //
@@ -162,6 +163,34 @@ private:
       return url;
    }
 
+   static anyhttp::Protocol protocol(http_version version) noexcept
+   {
+      switch (version)
+      {
+      case http_version::http1:
+         return anyhttp::Protocol::h1;
+      case http_version::http3:
+         return anyhttp::Protocol::h3;
+      case http_version::http2:
+         break;
+      }
+      return anyhttp::Protocol::h2;
+   }
+
+   static std::string_view name(anyhttp::Protocol protocol) noexcept
+   {
+      switch (protocol)
+      {
+      case anyhttp::Protocol::h1:
+         return "HTTP/1.1";
+      case anyhttp::Protocol::h3:
+         return "HTTP/3";
+      case anyhttp::Protocol::h2:
+         break;
+      }
+      return "HTTP/2";
+   }
+
    //
    // RFC 8484, section 4.1: a POST with the message as its body, and the type of that said.
    //
@@ -186,13 +215,13 @@ private:
       //
       // To the address c-ares has for the server, as HTTP/2 -- or HTTP/1.1, where that is all the
       // server says it speaks (RFC 8484, section 5.2, recommends HTTP/2 at least), or all that the
-      // options let ALPN offer.
+      // options let ALPN offer. Or as HTTP/3, to the same address and port over UDP, where the
+      // options say so, and then without falling back to TCP.
       //
       self->m_url = make_url(self->options(), self->server_endpoint());
       anyhttp::client::Config config{.url = self->m_url,
                                      .endpoints = {self->server_endpoint()},
-                                     .protocol = self->options().http2 ? anyhttp::Protocol::h2
-                                                                       : anyhttp::Protocol::h1,
+                                     .protocol = protocol(self->options().http),
                                      .tls_verify = self->options().verify};
       if (const auto& local = self->local_endpoint()) // see doq_bridge
       {
@@ -227,7 +256,7 @@ private:
       self->m_session = std::move(session);
       self->m_one_at_a_time = self->m_session.protocol() == anyhttp::Protocol::h1;
       self->log(log_level::info, "established with {} over {}, verified for '{}'{}", self->server(),
-                self->m_one_at_a_time ? "HTTP/1.1" : "HTTP/2", self->m_url.host_address(),
+                name(self->m_session.protocol()), self->m_url.host_address(),
                 self->options().verify ? "" : " NOT (verify is off)");
 
       co_await send(self);
@@ -236,10 +265,10 @@ private:
    //
    // Submits the queries, one after the other, as long as the server takes them: a session limits
    // the requests that are out at a time -- to one over HTTP/1.1, and to what the server says over
-   // HTTP/2 -- and says so with would_block rather than waiting. Then the next one waits for an
-   // answer to come in, see exchange(). Over HTTP/1.1, the next one waits for the answer to the
-   // last as well: it would come in after that one anyway, and the session takes the request but
-   // has no response for it until then.
+   // HTTP/2 and HTTP/3 -- and says so with would_block rather than waiting. Then the next one waits
+   // for an answer to come in, see exchange(). Over HTTP/1.1, the next one waits for the answer to
+   // the last as well: it would come in after that one anyway, and the session takes the request
+   // but has no response for it until then.
    //
    // A session that cannot take a request at all is over, which is what c-ares learns from it as
    // the end of its stream. It reconnects then, and sends again what it has not had answers for.
@@ -307,6 +336,13 @@ private:
       if (!self->is_stopped())
          answered = co_await self->ask(request, query.query);
 
+      //
+      // Let go of the request before the next one is submitted: over HTTP/3, a submit at the
+      // server's limit waits for its MAX_STREAMS only where nothing of the session is held any
+      // more -- with this held, it would be would_block, and with nothing in flight, that is the
+      // end of the session, see send().
+      //
+      request.reset();
       --self->m_in_flight;
       self->m_blocked = false;
       if (!answered && !self->is_stopped() && !query.again)

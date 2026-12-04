@@ -651,15 +651,15 @@ void fake_dns_server::use_https(const anyhttp::Executor& executor,
    m_state->https_certificate = certificate;
    m_state->https_path = std::move(path);
    m_state->https_max_streams = max_streams;
-   m_state->https_protocols = protocol == anyhttp::Protocol::h2
-                                 ? std::vector{anyhttp::Protocol::h2, anyhttp::Protocol::h1}
-                                 : std::vector{anyhttp::Protocol::h1};
+   m_state->https_protocols = protocol == anyhttp::Protocol::h1
+                                 ? std::vector{anyhttp::Protocol::h1}
+                                 : std::vector{anyhttp::Protocol::h2, anyhttp::Protocol::h1};
    m_state->listen_https(executor, 0);
 }
 
 //
 // anyhttp's server reads its certificate from files, once, when it is made -- and it listens on
-// UDP for HTTP/3 as well, which nothing here asks for.
+// UDP for HTTP/3 as well, on the same port, whatever it offers over TLS on TCP.
 //
 void fake_dns_server::state::listen_https(const anyhttp::Executor& executor, std::uint16_t port)
 {
