@@ -7,6 +7,8 @@
 //
 #include "resolver_fixture.hpp"
 
+#include <c_ares_async/detail/doh_bridge.hpp>
+
 #include <anyhttp/common.hpp>
 
 #include <algorithm>
@@ -433,6 +435,24 @@ TEST_P(DnsOverHttps, GivesUpOnAServerThatAnswersWithAnError)
    EXPECT_FALSE(logged(log_level::debug, "query timeout"));
 }
 
+//
+// What the server says in the body of its error goes into the log, as Quad9's reason for its 505.
+//
+TEST_P(DnsOverHttps, LogsWhyTheServerAnswersWithAnError)
+{
+   server.set_https_status(505, "<html><body>This server requires\r\nHTTP/2.</body></html>\r\n");
+   make_resolver(https({}, false));
+
+   const auto [ec, endpoints] = resolve("www.example.test");
+
+   EXPECT_TRUE(ec);
+   EXPECT_THAT(endpoints, IsEmpty());
+   EXPECT_TRUE(
+      logged(log_level::error,
+             "the server answers a query with status 505: \"This server requires HTTP/2.\""));
+   EXPECT_FALSE(logged(log_level::debug, "query timeout"));
+}
+
 TEST_P(DnsOverHttps, GivesUpOnAnAnswerThatIsNoDnsMessage)
 {
    server.set_https_content_type("text/html");
@@ -662,6 +682,28 @@ TEST_P(DnsOverHttpsElsewhere, GivesUpOnAServerThatHasNothingAtThePath)
    EXPECT_TRUE(ec);
    EXPECT_THAT(endpoints, IsEmpty());
    EXPECT_TRUE(logged(log_level::error, "the server answers a query with status 404"));
+}
+
+// --------------------------------------------------------------------------------------------------
+
+using c_ares_async::detail::error_text;
+
+TEST(DohErrorText, IsTheTextOfTheBody)
+{
+   EXPECT_EQ(error_text(""), "");
+   EXPECT_EQ(error_text("<html><body></body></html>\r\n"), "");
+   EXPECT_EQ(error_text("<html><body>Not <b>here</b></body></html>"), "Not here");
+   EXPECT_EQ(error_text("  one\r\n\ttwo  three \n"), "one two three");
+   EXPECT_EQ(error_text("bin\x01"
+                        "ary\xc3\xa4"),
+             "bin?ary??");
+}
+
+TEST(DohErrorText, IsCutShort)
+{
+   EXPECT_EQ(error_text("0123456789", 10), "0123456789");
+   EXPECT_EQ(error_text("0123456789", 4), "0123...");
+   EXPECT_EQ(error_text("012 3456789", 4), "012...");
 }
 
 // --------------------------------------------------------------------------------------------------

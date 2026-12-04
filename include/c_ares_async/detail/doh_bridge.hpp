@@ -61,6 +61,46 @@ inline bool is_dns_message(std::string_view content_type) noexcept
                      });
 }
 
+//
+// How much of the body of an error response is read, and how much of its text is logged.
+//
+inline constexpr std::size_t error_body_size = 1024;
+inline constexpr std::size_t error_text_size = 200;
+
+//
+// The body of an error response as one line for the log: HTML tags gone, runs of white space
+// one space, any other byte that is no printable ASCII a '?', and no more than 'limit' characters.
+// A server that refuses a query often says why there -- Quad9 that it requires HTTP/2.
+//
+inline std::string error_text(std::string_view body, std::size_t limit = error_text_size)
+{
+   std::string text;
+   bool in_tag = false;
+   for (const char c : body)
+   {
+      if (in_tag)
+         in_tag = c != '>';
+      else if (c == '<')
+         in_tag = true;
+      else if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+      {
+         if (!text.empty() && text.back() != ' ')
+            text += ' ';
+      }
+      else
+         text += c > ' ' && c < 0x7f ? c : '?';
+   }
+
+   const bool cut = text.size() > limit;
+   if (cut)
+      text.resize(limit);
+   while (!text.empty() && text.back() == ' ')
+      text.pop_back();
+   if (cut)
+      text += "...";
+   return text;
+}
+
 class doh_bridge final : public anyhttp_bridge
 {
 public:
@@ -349,7 +389,25 @@ private:
 
       if (const auto status = response.status_code(); status < 200 || status > 299)
       {
-         give_up(std::format("the server answers a query with status {}", status));
+         //
+         // The body says why, where the server says at all. It is read to its end where it is
+         // short -- which also ends the response where it ends with the connection, as Quad9's 505
+         // for HTTP/1.1 does (RFC 9112, section 6.3).
+         //
+         std::string body;
+         std::array<char, 4096> buffer{};
+         while (body.size() < error_body_size)
+         {
+            auto [read_ec, n] = co_await response.read_some(anyhttp::make_buffer(buffer));
+            body.append(buffer.data(), std::min(n, error_body_size - body.size()));
+            if (read_ec)
+               break;
+         }
+
+         const auto text = error_text(body);
+         give_up(text.empty() ? std::format("the server answers a query with status {}", status)
+                              : std::format("the server answers a query with status {}: \"{}\"",
+                                            status, text));
          co_return true;
       }
 

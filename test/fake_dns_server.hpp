@@ -176,10 +176,10 @@ public:
    void restart_https();
 
    //
-   // Ways of not being a DoH server: answering every request with 'status' and no body, and
-   // answering the queries with a body of another 'type'.
+   // Ways of not being a DoH server: answering every request with 'status' and 'body', as HTML,
+   // and answering the queries with a body of another 'type'.
    //
-   void set_https_status(unsigned status);
+   void set_https_status(unsigned status, std::string body = {});
    void set_https_content_type(std::string type);
 
    //

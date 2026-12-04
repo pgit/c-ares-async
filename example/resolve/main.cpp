@@ -406,6 +406,67 @@ void setupLogging(const Config& config)
 }
 
 //
+// Addresses come in the colours "ip -color address" gives them: IPv4 in magenta, IPv6 in blue.
+// Host names are yellow, and what a DoH server says in the body of an error is orange. Only a
+// terminal gets any of it unless --color says otherwise, which is where spdlog colours the log
+// level as well.
+//
+enum class Color
+{
+   name,
+   v6,
+   v4,
+   body
+};
+
+bool useColor = false;
+
+std::string_view sgr(Color color)
+{
+   switch (color)
+   {
+   case Color::name:
+      return "33";
+   case Color::v6:
+      return "34";
+   case Color::v4:
+      return "35";
+   case Color::body:
+      return "38;5;208"; // orange, of the 256 colours
+   }
+   return "0";
+}
+
+std::string colored(std::string_view text, Color color)
+{
+   return useColor ? std::format("\x1b[{}m{}\x1b[0m", sgr(color), text) : std::string(text);
+}
+
+//
+// The library does not colour its messages, it may well write to a file. Here, the body of a
+// DoH error -- 'the server answers a query with status 505: "...", giving up on ...' -- is
+// coloured: what is between the quote after the status and the last one, the body may have its
+// own.
+//
+std::string coloredMessage(std::string_view message)
+{
+   static constexpr std::string_view status = "answers a query with status ";
+   const auto at = message.find(status);
+   if (!useColor || at == std::string_view::npos)
+      return std::string(message);
+
+   const auto open = message.find(": \"", at + status.size());
+   const auto close = message.rfind('"');
+   if (open == std::string_view::npos || close <= open + 2)
+      return std::string(message);
+
+   const auto begin = open + 3;
+   return std::format("{}{}{}", message.substr(0, begin),
+                      colored(message.substr(begin, close - begin), Color::body),
+                      message.substr(close));
+}
+
+//
 // The library does not log by itself, it only says what there is to log.
 //
 void logToSpdlog(c_ares_async::log_level level, std::string_view message)
@@ -413,13 +474,13 @@ void logToSpdlog(c_ares_async::log_level level, std::string_view message)
    switch (level)
    {
    case c_ares_async::log_level::debug:
-      return library->debug("{}", message);
+      return library->debug("{}", coloredMessage(message));
    case c_ares_async::log_level::info:
-      return library->info("{}", message);
+      return library->info("{}", coloredMessage(message));
    case c_ares_async::log_level::warning:
-      return library->warn("{}", message);
+      return library->warn("{}", coloredMessage(message));
    case c_ares_async::log_level::error:
-      return library->error("{}", message);
+      return library->error("{}", coloredMessage(message));
    }
 }
 
@@ -444,26 +505,6 @@ bool isNoRecord(const error_code& ec)
 {
    return ec == c_ares_async::make_ares_error(ARES_ENODATA) ||
           ec == c_ares_async::make_ares_error(ARES_ENOTFOUND);
-}
-
-//
-// Addresses come in the colours "ip -color address" gives them: IPv4 in magenta, IPv6 in blue.
-// Host names are yellow. Only a terminal gets any of it unless --color says otherwise, which is
-// where spdlog colours the log level as well.
-//
-enum class Color
-{
-   name = 33,
-   v6 = 34,
-   v4 = 35
-};
-
-bool useColor = false;
-
-std::string colored(std::string_view text, Color color)
-{
-   return useColor ? std::format("\x1b[{}m{}\x1b[0m", std::to_underlying(color), text)
-                   : std::string(text);
 }
 
 //
