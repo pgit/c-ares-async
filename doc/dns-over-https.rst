@@ -143,6 +143,9 @@ What is not there
 * **The cache headers.** Section 5.1 has a response say how long it may be cached, which c-ares
   takes from the TTLs instead.
 * **Installing,** as for DNS over QUIC: ``c_ares_async::anyhttp`` is not installed.
+* **A key log over TCP on Corosio.** :cpp:member:`tls_options::keylog_file` logs the secrets of
+  HTTP/2 and HTTP/1.1 on Asio only: Corosio's TLS stream does not let anyhttp at its ``SSL_CTX``,
+  see :ref:`keylog`. HTTP/3 is logged on either runtime.
 
 The messages are what they are for DNS over QUIC, with ``DoH`` in place of ``DoQ``. A certificate
 that is not taken is a connection that failed, here for ``--tls-hostname dns.google`` on 1.1.1.1,

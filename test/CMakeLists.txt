@@ -31,6 +31,7 @@ add_executable(
     fake_dns_server.cpp
     fake_dns_server.hpp
     https_test.cpp
+    keylog.hpp
     resolver_fixture.hpp
     resolver_test.cpp
     server_list_test.cpp

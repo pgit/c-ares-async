@@ -248,6 +248,7 @@ target_sources(
                     include/c_ares_async/detail/doh_bridge.hpp
                     include/c_ares_async/detail/doq_bridge.hpp
                     include/c_ares_async/detail/event_loop.hpp
+                    include/c_ares_async/detail/keylog.hpp
                     include/c_ares_async/detail/log.hpp
                     include/c_ares_async/detail/server_list.hpp
                     include/c_ares_async/detail/socket_functions.hpp

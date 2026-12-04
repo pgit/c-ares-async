@@ -222,7 +222,8 @@ private:
       anyhttp::client::Config config{.url = self->m_url,
                                      .endpoints = {self->server_endpoint()},
                                      .protocol = protocol(self->options().http),
-                                     .tls_verify = self->options().verify};
+                                     .tls_verify = self->options().verify,
+                                     .tls_keylog_file = self->options().keylog_file};
       if (const auto& local = self->local_endpoint()) // see doq_bridge
       {
          config.local_address = local->address().to_string();

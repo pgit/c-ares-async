@@ -163,13 +163,23 @@ struct tls_transport::tls_session
 // --------------------------------------------------------------------------------------------------
 
 inline tls_transport::tls_transport(tls_options options, const log_function& logger)
-   : m_options(std::move(options)), m_logger(logger)
+   : m_options(std::move(options)), m_logger(logger), m_keylog(m_options.keylog_file)
 {
    m_context = SSL_CTX_new(TLS_client_method());
    if (!m_context)
       throw std::runtime_error("SSL_CTX_new: " + ssl_error());
 
    SSL_CTX_set_min_proto_version(m_context, TLS1_2_VERSION);
+
+   //
+   // The context is ours alone, so its app data is free to point back here. AWS-LC has the same
+   // callback, and the same app data, as OpenSSL.
+   //
+   if (m_keylog)
+   {
+      SSL_CTX_set_app_data(m_context, this);
+      SSL_CTX_set_keylog_callback(m_context, &tls_transport::write_keylog_line);
+   }
 
    //
    // c-ares retries a short write with the same query, but not necessarily from the same buffer,
@@ -219,6 +229,21 @@ inline void tls_transport::install(ares_channel_t* channel)
        status != ARES_SUCCESS)
       throw std::runtime_error(std::string("ares_set_socket_functions_ex: ") +
                                ares_strerror(static_cast<int>(status)));
+}
+
+//
+// Called from inside SSL_connect(), so from advance(), on the resolver's executor -- where the
+// logger may be looked at.
+//
+inline void tls_transport::write_keylog_line(const SSL* ssl, const char* line)
+{
+   const auto* self = static_cast<const tls_transport*>(SSL_CTX_get_app_data(SSL_get_SSL_CTX(ssl)));
+   if (!self)
+      return;
+
+   if (const auto ec = self->m_keylog.write_line(line))
+      log(self->m_logger, log_level::warning, "TLS key log '{}': {}", self->m_options.keylog_file,
+          ec.message());
 }
 
 inline tls_transport::tls_session* tls_transport::find(ares_socket_t fd)

@@ -90,6 +90,7 @@ private:
 
       anyhttp::quic::Config config{
          .alpn = "doq",
+         .tls_keylog_file = self->options().keylog_file,
          .tls_verify = self->options().verify,
          .reset_error_code = static_cast<std::uint64_t>(doq_error::request_cancelled),
          .stop_sending_error_code = static_cast<std::uint64_t>(doq_error::request_cancelled),

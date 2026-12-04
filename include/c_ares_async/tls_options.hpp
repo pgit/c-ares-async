@@ -119,6 +119,27 @@ struct tls_options
        fails, and there is no falling back to TCP, as a browser would.
     */
    http_version http = http_version::http2;
+
+   /** Where to append the secrets of every TLS handshake, so that a capture
+       of the traffic can be decrypted: in the NSS key log format that
+       `SSLKEYLOGFILE` names for curl and the browsers, and that Wireshark
+       reads as its "(Pre)-Master-Secret log filename". Empty, the default,
+       logs nothing.
+
+       A debugging aid: whoever can read the file can read the traffic, so
+       it is created with mode 0600. It is appended to, and can be shared
+       with other resolvers and other programs. The resolver opens it when it
+       is made, and cannot be made where the file cannot be written. The
+       library does not look at `SSLKEYLOGFILE` itself, that is for the
+       program to do.
+
+       DNS over TLS, DNS over QUIC and DNS over HTTPS over HTTP/3 are logged
+       on either runtime. DNS over HTTPS over HTTP/2 or HTTP/1.1 is logged on
+       Asio only: on Corosio, anyhttp's HTTP client goes over Corosio's TLS
+       stream, which does not let anyhttp at its TLS library, and anyhttp
+       warns of that, on every connection, in its own log.
+    */
+   std::string keylog_file;
 };
 
 } // namespace c_ares_async

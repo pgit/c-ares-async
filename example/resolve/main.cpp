@@ -23,6 +23,7 @@
 #include <cctype>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <expected>
 #include <format>
@@ -39,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace po = boost::program_options;
@@ -230,6 +232,10 @@ std::expected<Config, int> parseConfig(int argc, char* argv[])
         po::value<bool>()->zero_tokens()->notifier([&config](bool) { config.tls.alpn = false; }),
         "do not offer \"dot\" in ALPN with --dot, for a server that does ALPN for other "
         "protocols only and breaks off the handshake for it");
+   opts("keylog", po::value(&config.tls.keylog_file)->value_name("FILE"),
+        "append the secrets of every TLS handshake with the DNS servers to FILE, in the key log "
+        "format that Wireshark reads, to decrypt a capture with; default: $SSLKEYLOGFILE, as for "
+        "curl, with --dot, --doq or --doh. On Corosio, --doh is logged with --doh-http3 only");
    opts("file,f", po::value(&config.file),
         "file of URLs to resolve the hosts of, one per line -- the results are listed one line "
         "per host: name, first IPv4 address, first IPv6 address, HTTPS record");
@@ -243,6 +249,12 @@ std::expected<Config, int> parseConfig(int argc, char* argv[])
 
    po::positional_options_description positional;
    positional.add("host", -1);
+
+   //
+   // Where curl and the browsers log their TLS secrets to, for Wireshark -- which --keylog says
+   // otherwise, and which is nothing to complain about where there is no TLS to log.
+   //
+   const char* sslkeylogfile = std::getenv("SSLKEYLOGFILE");
 
    po::variables_map vm;
    try
@@ -369,6 +381,31 @@ std::expected<Config, int> parseConfig(int argc, char* argv[])
       std::cerr << "--tls-hostname and --tls-no-verify only apply with --dot, --doq or --doh\n"
                 << desc;
       return std::unexpected(EXIT_FAILURE);
+   }
+   else if (vm.count("keylog"))
+   {
+      std::cerr << "--keylog only applies with --dot, --doq or --doh\n" << desc;
+      return std::unexpected(EXIT_FAILURE);
+   }
+
+   if (config.tls.enabled && !vm.count("keylog") && sslkeylogfile)
+      config.tls.keylog_file = sslkeylogfile;
+
+   //
+   // The resolver would throw for a file it can't write, and nothing would catch that. Opened the
+   // way the library opens it, and closed again, that is said here instead.
+   //
+   if (!config.tls.keylog_file.empty())
+   {
+      const int fd =
+         ::open(config.tls.keylog_file.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0600);
+      if (fd < 0)
+      {
+         std::cerr << std::format("can't write the TLS key log '{}': {}\n", config.tls.keylog_file,
+                                  std::strerror(errno));
+         return std::unexpected(EXIT_FAILURE);
+      }
+      ::close(fd);
    }
 
    return config;
