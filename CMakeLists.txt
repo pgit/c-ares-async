@@ -168,7 +168,7 @@ else()
 endif()
 
 #
-# anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: at
+# anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: at the merge of
 # https://github.com/pgit/anyhttp/pull/66, with which a submit() over HTTP/3 waits for the server
 # to allow another stream where nothing of the session is held any more -- DNS over HTTPS on HTTP/3
 # at the server's limit. https://github.com/pgit/anyhttp/pull/62 before that has server::Config say
@@ -212,7 +212,7 @@ if (C_ARES_ASYNC_ANYHTTP)
         FetchContent_Declare(
             anyhttp
             GIT_REPOSITORY https://github.com/pgit/anyhttp.git
-            GIT_TAG e75cb2224408ca597ac1e87a5eb2a3988bfa9153
+            GIT_TAG 4d7e3ea7949d108d5c6920dd4c5af01997afd5df
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
     elseif (DEFINED ANYHTTP_API AND NOT ANYHTTP_API STREQUAL C_ARES_ASYNC_API)
