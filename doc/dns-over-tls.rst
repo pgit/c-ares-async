@@ -85,6 +85,43 @@ after 3 attempts with one server and after 12 with the four that ``one.one.one.o
 list of 1000 names of popular sites that took the run from under 3 s to 8 s and more -- nearly all
 of it spent waiting for a handful of them.
 
+.. _keylog:
+
+Decrypting a capture
+--------------------
+
+:cpp:member:`tls_options::keylog_file` names a file to append the secrets of every TLS handshake to,
+in the NSS key log format: what ``SSLKEYLOGFILE`` names for curl and the browsers, and what Wireshark
+reads as its "(Pre)-Master-Secret log filename", under *Preferences*, *Protocols*, *TLS*, to show
+the queries and answers in a capture. The file is opened as anyhttp opens it: for appending, so
+that other resolvers and other programs can write to it as well, and with mode 0600, because
+whoever can read it can read the traffic. A resolver whose file cannot be opened cannot be made:
+the constructor throws, with the error of ``open()``.
+
+For DNS over TLS, the transport installs the keylog callback on its ``SSL_CTX``, which is its own,
+on either runtime and with either TLS library. For DNS over QUIC and DNS over HTTPS, the name goes
+to anyhttp, as ``quic::Config::tls_keylog_file`` and ``client::Config::tls_keylog_file``, which
+opens the file again on every connect and fails the connect where it cannot. The resolver tries it
+once when it is made, as it does for DNS over TLS, so that a bad name does not look like a server
+that is not there, query after query.
+
+On Corosio, DNS over HTTPS is not logged. anyhttp's HTTP client goes over Corosio's TLS stream,
+which makes its ``SSL_CTX`` on the first handshake and does not hand it out, so there is nothing to
+install the callback on. anyhttp warns of that in its own log, on every connection, and goes on
+without. DNS over QUIC is logged all the same: anyhttp's QUIC has an ``SSL_CTX`` of its own.
+
+:src:`example/resolve` takes ``--keylog FILE``, or ``SSLKEYLOGFILE`` without it:
+
+.. code-block:: text
+
+   $ SSLKEYLOGFILE=keys.log resolve --dot --server dns.google www.example.com
+   $ cut -d' ' -f1 keys.log
+   CLIENT_HANDSHAKE_TRAFFIC_SECRET
+   SERVER_HANDSHAKE_TRAFFIC_SECRET
+   CLIENT_TRAFFIC_SECRET_0
+   SERVER_TRAFFIC_SECRET_0
+   EXPORTER_SECRET
+
 Which TLS library
 -----------------
 

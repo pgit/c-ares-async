@@ -4,6 +4,7 @@
 //
 // DNS over TLS, against a server that presents a certificate made up for the occasion.
 //
+#include "keylog.hpp"
 #include "resolver_fixture.hpp"
 
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -373,6 +375,77 @@ TEST_F(DnsOverTls, FailsWhereTheLocalAddressIsNotOneOfTheHosts)
    EXPECT_EQ(ec, make_ares_error(ARES_ECONNREFUSED)) << ec.message();
    EXPECT_THAT(endpoints, IsEmpty());
    EXPECT_EQ(server.connections(), 0u);
+}
+
+// --------------------------------------------------------------------------------------------------
+
+TEST_F(DnsOverTls, LogsTheSecretsOfTheHandshake)
+{
+   const test_keylog keylog;
+   make_resolver(
+      {.enabled = true, .hostname = {}, .verify = false, .keylog_file = keylog.path.string()});
+
+   const auto [ec, endpoints] = resolve("www.example.test");
+
+   EXPECT_FALSE(ec) << ec.message();
+   keylog.expect_one_tls13_handshake();
+   keylog.expect_only_the_owner_can_read_it();
+}
+
+TEST_F(DnsOverTls, AppendsToTheKeyLog)
+{
+   const test_keylog keylog;
+   std::ofstream(keylog.path) << "# an earlier run\n";
+   make_resolver(
+      {.enabled = true, .hostname = {}, .verify = false, .keylog_file = keylog.path.string()});
+
+   const auto [ec, endpoints] = resolve("www.example.test");
+
+   EXPECT_FALSE(ec) << ec.message();
+   ASSERT_THAT(keylog.lines(), Not(IsEmpty()));
+   EXPECT_THAT(keylog.lines().front(), ElementsAre("#", "an", "earlier", "run"));
+   keylog.expect_one_tls13_handshake(1);
+}
+
+//
+// Each with a file of its own, as far as each of them knows: what they write does not mix.
+//
+TEST_F(DnsOverTls, SharesTheKeyLogWithAnotherResolver)
+{
+   const test_keylog keylog;
+   const tls_options tls{
+      .enabled = true, .hostname = {}, .verify = false, .keylog_file = keylog.path.string()};
+   make_resolver(tls);
+
+   c_ares_async::resolver other(executor(), tls);
+   ASSERT_FALSE(other.set_servers(server.address()));
+
+   EXPECT_FALSE(std::get<0>(resolve("www.example.test")));
+   EXPECT_FALSE(std::get<0>(run(other.resolve("www.example.test", "443"))));
+
+   EXPECT_EQ(server.handshakes(), 2u);
+   std::set<std::string> randoms;
+   for (const auto& line : keylog.lines())
+   {
+      ASSERT_EQ(line.size(), 3u);
+      randoms.insert(line[1]);
+   }
+   EXPECT_EQ(randoms.size(), 2u) << "one client random for each handshake";
+}
+
+TEST_F(DnsOverTls, CannotBeMadeWithAKeyLogItCannotWrite)
+{
+   try
+   {
+      c_ares_async::resolver resolver(
+         executor(), {.enabled = true, .verify = false, .keylog_file = "/nonexistent/keylog"});
+      ADD_FAILURE() << "a resolver with a key log it cannot write";
+   }
+   catch (const c_ares_async::system_error& error)
+   {
+      EXPECT_EQ(error.code(), c_ares_async::errc::no_such_file_or_directory) << error.what();
+      EXPECT_THAT(error.what(), HasSubstr("/nonexistent/keylog"));
+   }
 }
 
 #if !C_ARES_ASYNC_ANYHTTP

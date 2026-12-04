@@ -153,7 +153,8 @@ private:
                                      .endpoints = {self->server_endpoint()},
                                      .protocol = self->options().http2 ? anyhttp::Protocol::h2
                                                                        : anyhttp::Protocol::h1,
-                                     .tls_verify = self->options().verify};
+                                     .tls_verify = self->options().verify,
+                                     .tls_keylog_file = self->options().keylog_file};
       if (const auto& local = self->local_endpoint()) // see doq_bridge
       {
          config.local_address = local->address().to_string();

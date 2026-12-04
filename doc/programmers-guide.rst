@@ -229,6 +229,24 @@ queries go over QUIC, on port 853, or as HTTPS requests, on port 443, with the s
 Both take anyhttp, which a build has with ``-DC_ARES_ASYNC_ANYHTTP=ON``, see :doc:`dns-over-quic`
 and :doc:`dns-over-https`. Without it, a resolver asked for either cannot be made.
 
+Decrypting a capture
+^^^^^^^^^^^^^^^^^^^^
+
+:cpp:member:`keylog_file <tls_options::keylog_file>` names a file that the secrets of every TLS
+handshake are appended to, in the key log format that Wireshark reads as its "(Pre)-Master-Secret
+log filename". With it, a capture of the queries can be read in the clear. The library does not
+look at ``SSLKEYLOGFILE``, which curl and the browsers go by, so a program that wants to does that
+itself:
+
+.. literalinclude:: snippets.cpp
+   :language: cpp
+   :start-after: // [keylog]
+   :end-before: // [keylog-end]
+
+The file is created with mode 0600, because whoever can read it can read the traffic, and a
+resolver whose file cannot be written cannot be made. DNS over HTTPS is the exception on Corosio,
+where nothing is logged, see :ref:`keylog`.
+
 .. _logging:
 
 Logging

@@ -12,6 +12,7 @@
 #include <c_ares_async/detail/doh_bridge.hpp>
 #include <c_ares_async/detail/doq_bridge.hpp>
 #include <c_ares_async/detail/event_loop.hpp>
+#include <c_ares_async/detail/keylog.hpp>
 #include <c_ares_async/detail/socket_functions.hpp>
 
 #include <fcntl.h>
@@ -55,6 +56,12 @@ inline anyhttp_transport::anyhttp_transport(Executor executor, tls_options optio
                                             const log_function& logger)
    : m_executor(std::move(executor)), m_options(std::move(options)), m_logger(logger)
 {
+   //
+   // anyhttp opens the key log itself, on every connect, and fails the connect where it can't --
+   // which c-ares would only ever see as a server that is not there, query after query. So it is
+   // opened here once, the way anyhttp opens it, for the resolver not to be made instead.
+   //
+   [[maybe_unused]] const keylog_file opened(m_options.keylog_file); // and closed again
 }
 
 inline anyhttp_transport::~anyhttp_transport()

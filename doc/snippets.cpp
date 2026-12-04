@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <stop_token>
 #include <string>
@@ -154,6 +155,17 @@ c_ares_async::Task<void> resolve_privately(c_ares_async::Executor executor, std:
    std::cout << host << ": " << (ec ? ec.message() : "found") << '\n';
 }
 // [dns-over-tls-end]
+
+// [keylog]
+void log_the_secrets(c_ares_async::tls_options& tls)
+{
+   //
+   // Where curl and the browsers write them, if anywhere: the library does not look by itself.
+   //
+   if (const char* file = std::getenv("SSLKEYLOGFILE"))
+      tls.keylog_file = file;
+}
+// [keylog-end]
 
 // [logging]
 void log_to_stderr(c_ares_async::resolver& resolver)

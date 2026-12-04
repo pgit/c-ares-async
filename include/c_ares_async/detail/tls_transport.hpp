@@ -15,6 +15,7 @@
 //
 #pragma once
 
+#include <c_ares_async/detail/keylog.hpp>
 #include <c_ares_async/logging.hpp>
 #include <c_ares_async/runtime.hpp>
 #include <c_ares_async/tls_options.hpp>
@@ -85,8 +86,14 @@ private:
 
    static const struct ares_socket_functions_ex& functions();
 
+   //
+   // The keylog callback of the context, which has nothing to go by but the SSL object.
+   //
+   static void write_keylog_line(const SSL* ssl, const char* line);
+
    tls_options m_options;
    const log_function& m_logger;
+   keylog_file m_keylog; // outlives the context, which the destructor frees before the members go
    SSL_CTX* m_context = nullptr;
    std::map<ares_socket_t, std::unique_ptr<tls_session>> m_sessions;
 };

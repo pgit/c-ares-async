@@ -161,7 +161,8 @@ public:
        TLS library cannot. @ref system_error with
        `errc::operation_not_supported` for `tls.quic` or `tls.https` where
        the library is built without anyhttp, and with `errc::invalid_argument`
-       for both of them at once.
+       for both of them at once. @ref system_error with the error of `open()`
+       where `tls.keylog_file` cannot be opened for writing.
     */
    explicit resolver(executor_type executor, const tls_options& tls = {});
 

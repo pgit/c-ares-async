@@ -163,6 +163,25 @@ $ build/example/resolve/resolve --dot --server 1.1.1.1 --tls-hostname wrong.exam
 leaves the offer out, for a server that does ALPN for other protocols only and breaks off the
 handshake when offered one it does not know.
 
+**To decrypt a capture,** `--keylog FILE` appends the secrets of every TLS handshake with the DNS
+servers to FILE, in the key log format that Wireshark reads as its "(Pre)-Master-Secret log
+filename", and `SSLKEYLOGFILE` does the same, as for curl and browsers -- with `--dot`, `--doq` or
+`--doh`, and nothing without them. The file is created with mode 0600, because whoever can read it
+can read the traffic, and a file that can't be written stops the run before any lookup. On Corosio,
+`--doh` logs nothing: Corosio's TLS stream does not let anyhttp at its TLS library, which anyhttp
+warns of on every connection.
+
+```sh
+$ SSLKEYLOGFILE=keys.log build/example/resolve/resolve --doq --server dns.adguard-dns.com www.example.com
+...
+$ cut -d' ' -f1 keys.log
+CLIENT_HANDSHAKE_TRAFFIC_SECRET
+SERVER_HANDSHAKE_TRAFFIC_SECRET
+CLIENT_TRAFFIC_SECRET_0
+SERVER_TRAFFIC_SECRET_0
+EXPORTER_SECRET
+```
+
 How the transport works is in [doc/dns-over-tls.rst](../../doc/dns-over-tls.rst).
 
 ## Other servers

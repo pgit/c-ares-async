@@ -5,6 +5,7 @@
 // DNS over HTTPS (RFC 8484), against anyhttp's server with a certificate made up for the
 // occasion. Only built where the tests are on c_ares_async::anyhttp, on either runtime.
 //
+#include "keylog.hpp"
 #include "resolver_fixture.hpp"
 
 #include <anyhttp/common.hpp>
@@ -486,6 +487,60 @@ TEST_P(DnsOverHttps, LetsGoOfAConnectionBeingMadeWhenDestroyed)
    ASSERT_TRUE(run_until([&] { return result.has_value(); }));
    EXPECT_EQ(std::get<0>(*result), c_ares_async::errors::canceled);
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(100));
+}
+
+#if C_ARES_ASYNC_COROSIO
+//
+// Corosio's TLS stream does not let anyhttp at its TLS library, and anyhttp goes on without a key
+// log, see tls_options::keylog_file. When that changes, so does this test, and the documentation
+// with it.
+//
+TEST_P(DnsOverHttps, LogsNoSecretsOnCorosio)
+{
+   const test_keylog keylog;
+   auto options = https({}, false);
+   options.keylog_file = keylog.path.string();
+   make_resolver(options);
+
+   const auto [ec, endpoints] = resolve("www.example.test");
+
+   EXPECT_FALSE(ec) << ec.message();
+   EXPECT_TRUE(std::filesystem::exists(keylog.path)) << "opened all the same";
+   EXPECT_THAT(keylog.lines(), IsEmpty());
+}
+#else
+//
+// anyhttp writes it, to a file of its own opening.
+//
+TEST_P(DnsOverHttps, LogsTheSecretsOfTheHandshake)
+{
+   const test_keylog keylog;
+   auto options = https({}, false);
+   options.keylog_file = keylog.path.string();
+   make_resolver(options);
+
+   const auto [ec, endpoints] = resolve("www.example.test");
+
+   EXPECT_FALSE(ec) << ec.message();
+   keylog.expect_one_tls13_handshake();
+   keylog.expect_only_the_owner_can_read_it();
+}
+#endif
+
+TEST_P(DnsOverHttps, CannotBeMadeWithAKeyLogItCannotWrite)
+{
+   auto options = https({}, false);
+   options.keylog_file = "/nonexistent/keylog";
+
+   try
+   {
+      c_ares_async::resolver resolver(executor(), options);
+      ADD_FAILURE() << "a resolver with a key log it cannot write";
+   }
+   catch (const c_ares_async::system_error& error)
+   {
+      EXPECT_EQ(error.code(), c_ares_async::errc::no_such_file_or_directory) << error.what();
+   }
 }
 
 TEST_P(DnsOverHttps, CannotBeAskedForQuicAsWell)
