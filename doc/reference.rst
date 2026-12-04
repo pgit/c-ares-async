@@ -42,6 +42,8 @@ DNS over TLS
 .. doxygenstruct:: c_ares_async::tls_options
    :members:
 
+.. doxygenenum:: c_ares_async::http_version
+
 Logging
 -------
 

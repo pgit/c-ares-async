@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/udp.hpp>
 
 #include <unistd.h>
 
@@ -45,13 +46,15 @@ namespace
 
 constexpr const char* server_name = "dns.example.test";
 
-tls_options https(std::string hostname, bool verify, std::string path = "/dns-query")
+tls_options https_options(std::string hostname, bool verify, std::string path,
+                          c_ares_async::http_version http)
 {
    return {.enabled = true,
            .https = true,
            .hostname = std::move(hostname),
            .verify = verify,
-           .path = std::move(path)};
+           .path = std::move(path),
+           .http = http};
 }
 
 } // namespace
@@ -59,7 +62,8 @@ tls_options https(std::string hostname, bool verify, std::string path = "/dns-qu
 //
 // Every test runs against a server that speaks HTTP/2 and HTTP/1.1, which the bridge takes HTTP/2
 // of, and against one that speaks HTTP/1.1 only, which it falls back to: the parameter is the most
-// the server speaks.
+// the server speaks. And it runs over HTTP/3, which the server speaks as well, over QUIC on the
+// same port, and which the bridge is told to: the parameter h3.
 //
 class DnsOverHttps : public event_loop_fixture,
                      public testing::WithParamInterface<anyhttp::Protocol>
@@ -94,6 +98,16 @@ protected:
    }
 
    virtual std::string server_path() const { return "/dns-query"; }
+
+   //
+   // The options for DNS over HTTPS, over HTTP/3 where that is the parameter.
+   //
+   tls_options https(std::string hostname, bool verify, std::string path = "/dns-query") const
+   {
+      return https_options(std::move(hostname), verify, std::move(path),
+                           GetParam() == anyhttp::Protocol::h3 ? c_ares_async::http_version::http3
+                                                               : c_ares_async::http_version::http2);
+   }
    virtual std::uint64_t max_streams() const { return 100; }
 
    //
@@ -136,7 +150,16 @@ protected:
    //
    std::string_view over() const
    {
-      return GetParam() == anyhttp::Protocol::h2 ? "over HTTP/2" : "over HTTP/1.1";
+      switch (GetParam())
+      {
+      case anyhttp::Protocol::h1:
+         return "over HTTP/1.1";
+      case anyhttp::Protocol::h3:
+         return "over HTTP/3";
+      case anyhttp::Protocol::h2:
+         break;
+      }
+      return "over HTTP/2";
    }
 
    static inline const test_certificate certificate = make_test_certificate(server_name);
@@ -172,7 +195,7 @@ TEST_P(DnsOverHttps, ResolvesOverHttpsAndNothingElse)
 TEST_P(DnsOverHttps, SpeaksHttp11WhereToldTo)
 {
    auto options = https({}, false);
-   options.http2 = false;
+   options.http = c_ares_async::http_version::http1;
    make_resolver(options);
 
    const auto [ec, endpoints] = resolve("www.example.test");
@@ -181,6 +204,24 @@ TEST_P(DnsOverHttps, SpeaksHttp11WhereToldTo)
    EXPECT_THAT(endpoints, ElementsAre(endpoint("192.0.2.1", 443)));
    EXPECT_THAT(server.https_requests(), Not(IsEmpty()));
    EXPECT_TRUE(logged(log_level::info, "over HTTP/1.1"));
+   EXPECT_FALSE(logged(log_level::info, "over HTTP/2"));
+}
+
+//
+// HTTP/3 is QUIC's, not TLS's on TCP: a server that offers HTTP/1.1 alone there has it as well.
+//
+TEST_P(DnsOverHttps, SpeaksHttp3WhereToldTo)
+{
+   auto options = https({}, false);
+   options.http = c_ares_async::http_version::http3;
+   make_resolver(options);
+
+   const auto [ec, endpoints] = resolve("www.example.test");
+
+   EXPECT_FALSE(ec) << ec.message();
+   EXPECT_THAT(endpoints, ElementsAre(endpoint("192.0.2.1", 443)));
+   EXPECT_THAT(server.https_requests(), Not(IsEmpty()));
+   EXPECT_TRUE(logged(log_level::info, "over HTTP/3"));
    EXPECT_FALSE(logged(log_level::info, "over HTTP/2"));
 }
 
@@ -468,10 +509,14 @@ TEST_P(DnsOverHttps, LetsGoOfAConnectionBeingMadeWhenDestroyed)
 
    //
    // A listener that never accepts: the kernel completes the TCP handshake, and the TLS handshake
-   // is still waiting for an answer when the resolver goes.
+   // is still waiting for an answer when the resolver goes. For HTTP/3, a UDP socket on the same
+   // port that never reads, which the QUIC handshake waits for in the same way.
    //
    boost::asio::ip::tcp::acceptor black_hole(server_executor(),
                                              {boost::asio::ip::address_v4::loopback(), 0});
+   boost::asio::ip::udp::socket udp_black_hole(
+      server_executor(),
+      {boost::asio::ip::address_v4::loopback(), black_hole.local_endpoint().port()});
    ASSERT_FALSE(
       resolver->set_servers("127.0.0.1:" + std::to_string(black_hole.local_endpoint().port())));
 
@@ -505,10 +550,11 @@ TEST_P(DnsOverHttps, CannotBeAskedForQuicAsWell)
 }
 
 //
-// HTTP2 and HTTP11, after what the server speaks at most.
+// HTTP2 and HTTP11, after what the server speaks at most, and HTTP3, after what the bridge is told.
 //
-const auto protocols = testing::Values(anyhttp::Protocol::h2, anyhttp::Protocol::h1);
-const auto http2 = testing::Values(anyhttp::Protocol::h2);
+const auto protocols =
+   testing::Values(anyhttp::Protocol::h2, anyhttp::Protocol::h1, anyhttp::Protocol::h3);
+const auto http2 = testing::Values(anyhttp::Protocol::h2, anyhttp::Protocol::h3);
 const auto http11 = testing::Values(anyhttp::Protocol::h1);
 
 std::string protocol_name(const testing::TestParamInfo<anyhttp::Protocol>& info)
@@ -521,8 +567,8 @@ INSTANTIATE_TEST_SUITE_P(, DnsOverHttps, protocols, protocol_name);
 // --------------------------------------------------------------------------------------------------
 
 //
-// What HTTP/2 has and HTTP/1.1 does not: streams that end on a session that goes on, and a limit
-// on how many of them there are at once.
+// What HTTP/2 and HTTP/3 have and HTTP/1.1 does not: streams that end on a session that goes on,
+// and a limit on how many of them there are at once.
 //
 class DnsOverHttp2 : public DnsOverHttps
 {

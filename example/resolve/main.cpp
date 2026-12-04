@@ -205,14 +205,21 @@ std::expected<Config, int> parseConfig(int argc, char* argv[])
         "--tls-no-verify as for --dot (c-ares only, and a build with C_ARES_ASYNC_ANYHTTP)");
    opts("doh", po::bool_switch(&config.tls.https),
         "use DNS over HTTPS (RFC 8484) instead -- POSTs on TCP port 443, over HTTP/2 unless "
-        "told --doh-http1, with --tls-hostname and --tls-no-verify as for --dot (c-ares only, "
+        "told --doh-http1 or --doh-http3, with --tls-hostname and --tls-no-verify as for --dot "
+        "(c-ares only, "
         "and a build with C_ARES_ASYNC_ANYHTTP)");
    opts("doh-path", po::value(&config.tls.path)->default_value(config.tls.path),
         "path of the URL that --doh sends the queries to");
-   opts("doh-http1",
-        po::value<bool>()->zero_tokens()->notifier([&config](bool) { config.tls.http2 = false; }),
+   opts("doh-http1", po::value<bool>()->zero_tokens()->notifier([&config](bool) {
+      config.tls.http = c_ares_async::http_version::http1;
+   }),
         "offer \"http/1.1\" only in ALPN with --doh, not \"h2\", so that it speaks HTTP/1.1 "
         "with a server that has HTTP/2 as well");
+   opts("doh-http3", po::value<bool>()->zero_tokens()->notifier([&config](bool) {
+      config.tls.http = c_ares_async::http_version::http3;
+   }),
+        "speak HTTP/3 with --doh, over QUIC on UDP port 443, as a server with \"alpn=h3\" in its "
+        "HTTPS record has it -- with no falling back to TCP where that fails");
    opts("tls-hostname", po::value(&config.tls.hostname),
         "server name to use for SNI and to verify the certificate against, e.g. "
         "one.one.one.one -- a host name given as --server is used unless told otherwise");
@@ -291,11 +298,18 @@ std::expected<Config, int> parseConfig(int argc, char* argv[])
       return std::unexpected(EXIT_FAILURE);
    }
 
-   if (!config.tls.http2 && !config.tls.https)
+   if (vm.count("doh-http1") && vm.count("doh-http3"))
    {
-      std::cerr << "--doh-http1 only applies with --doh\n" << desc;
+      std::cerr << "--doh-http1 and --doh-http3 are the one or the other\n" << desc;
       return std::unexpected(EXIT_FAILURE);
    }
+
+   for (const auto* option : {"doh-http1", "doh-http3"})
+      if (vm.count(option) && !config.tls.https)
+      {
+         std::cerr << "--" << option << " only applies with --doh\n" << desc;
+         return std::unexpected(EXIT_FAILURE);
+      }
 
    //
    // DNS over QUIC and DNS over HTTPS have an ALPN of their own, which they cannot do without.
