@@ -480,27 +480,90 @@ std::string colored(std::string_view text, Color color)
 }
 
 //
-// The library does not colour its messages, it may well write to a file. Here, the body of a
-// DoH error -- 'the server answers a query with status 505: "...", giving up on ...' -- is
-// coloured: what is between the quote after the status and the last one, the body may have its
-// own.
+// An address, or an endpoint with one -- "9.9.9.9:853", "[2620:fe::fe]:853" -- in the colour of
+// its family. Only the address is: the brackets and the port stay as they are, and so does
+// anything that is no address at all. The text is kept as it is rather than written anew, which
+// could tell the address differently.
+//
+std::string coloredAddress(std::string_view word)
+{
+   std::string_view address = word;
+   if (word.starts_with('['))
+   {
+      const auto close = word.find(']');
+      if (close == std::string_view::npos)
+         return std::string(word);
+      address = word.substr(1, close - 1);
+   }
+   else if (std::ranges::count(word, ':') == 1)
+      address = word.substr(0, word.find(':'));
+
+   const auto parsed = app::make_address(address);
+   if (!parsed)
+      return std::string(word);
+
+   const auto begin = address.data() - word.data();
+   return std::format("{}{}{}", word.substr(0, begin),
+                      colored(address, parsed->is_v4() ? Color::v4 : Color::v6),
+                      word.substr(begin + address.size()));
+}
+
+//
+// Each address in 'text' -- a server it talks to, the list of them it was given -- and the name
+// a certificate is checked against, as in "established with [2620:fe::fe]:853, verified for
+// 'dns.quad9.net'". The separators in between stay uncoloured.
+//
+std::string coloredWords(std::string_view text)
+{
+   static constexpr std::string_view verified = "verified for '";
+   if (const auto at = text.find(verified); at != std::string_view::npos)
+   {
+      const auto begin = at + verified.size();
+      const auto end = text.find('\'', begin);
+      if (end != std::string_view::npos && end > begin)
+         return std::format("{}{}{}", coloredWords(text.substr(0, begin)),
+                            colored(text.substr(begin, end - begin), Color::name),
+                            coloredWords(text.substr(end)));
+   }
+
+   static constexpr std::string_view separators = " ,;()'\"";
+   std::string result;
+   while (!text.empty())
+   {
+      const auto end = std::min(text.find_first_of(separators), text.size());
+      result += coloredAddress(text.substr(0, end));
+      const auto next = std::min(text.find_first_not_of(separators, end), text.size());
+      result += text.substr(end, next - end);
+      text.remove_prefix(next);
+   }
+   return result;
+}
+
+//
+// The library does not colour its messages, it may well write to a file. Here, the addresses in
+// them are, and the body of a DoH error -- 'the server answers a query with status 505: "...",
+// giving up on ...' -- is: what is between the quote after the status and the last one, the body
+// may have its own. What the server says is left as it is otherwise.
 //
 std::string coloredMessage(std::string_view message)
 {
+   if (!useColor)
+      return std::string(message);
+
    static constexpr std::string_view status = "answers a query with status ";
    const auto at = message.find(status);
-   if (!useColor || at == std::string_view::npos)
-      return std::string(message);
+   if (at == std::string_view::npos)
+      return coloredWords(message);
 
    const auto open = message.find(": \"", at + status.size());
    const auto close = message.rfind('"');
    if (open == std::string_view::npos || close <= open + 2)
-      return std::string(message);
+      return coloredWords(message);
 
    const auto begin = open + 3;
-   return std::format("{}{}{}", message.substr(0, begin),
+   return std::format("{}{}{}", coloredWords(message.substr(0, begin)),
                       colored(message.substr(begin, close - begin), Color::body),
-                      message.substr(close));
+                      coloredWords(message.substr(close)));
 }
 
 //
@@ -563,15 +626,21 @@ std::string toText(const c_ares_async::https_record& record)
    for (std::string_view param : record.params)
    {
       //
-      // The address hints are addresses like any other, the rest of the parameters are not.
+      // The address hints are addresses like any other, the rest of the parameters are not. A
+      // hint is a list of them, and the commas in between are no part of any.
       //
       const bool v4 = param.starts_with("ipv4hint=");
       const auto value = v4 || param.starts_with("ipv6hint=") ? param.find('=') + 1 : param.size();
 
       text += ' ';
       text += param.substr(0, value);
+      bool first = true;
       if (value < param.size())
-         text += colored(param.substr(value), v4 ? Color::v4 : Color::v6);
+         for (const auto address : std::views::split(param.substr(value), ','))
+         {
+            text += std::exchange(first, false) ? "" : ",";
+            text += colored(std::string_view(address), v4 ? Color::v4 : Color::v6);
+         }
    }
 
    return text;
