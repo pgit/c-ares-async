@@ -86,6 +86,24 @@ option(C_ARES_ASYNC_ANYHTTP
        "Add DNS over QUIC (RFC 9250) and DNS over HTTPS (RFC 8484), with anyhttp: c_ares_async::anyhttp"
        OFF)
 
+#
+# Leaves the targets a fetched dependency has made, in its directory and below, out of
+# compile_commands.json. clangd would index their sources along with this project's, and would give
+# a header of this project the flags of one of theirs with a similar name: impl/resolver.ipp got
+# those of Corosio's resolver.cpp, without this project's include directory. It is the property of
+# each target, as the variable CMAKE_EXPORT_COMPILE_COMMANDS is no help: anyhttp sets it itself.
+#
+function(c_ares_async_skip_compile_commands directory)
+    get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
+    if (targets)
+        set_target_properties(${targets} PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+    endif()
+    get_property(subdirectories DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+    foreach (subdirectory IN LISTS subdirectories)
+        c_ares_async_skip_compile_commands("${subdirectory}")
+    endforeach()
+endfunction()
+
 # --------------------------------------------------------------------------------------------------
 #
 # Dependencies. The versions are kept in variables because the package configuration file asks
@@ -132,6 +150,8 @@ elseif (C_ARES_ASYNC_API STREQUAL "COROSIO")
             GIT_TAG 2d246de82c62a62d0da9c1e4c81a1865be7f9321
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(capy corosio)
+        c_ares_async_skip_compile_commands("${capy_SOURCE_DIR}")
+        c_ares_async_skip_compile_commands("${corosio_SOURCE_DIR}")
 
         #
         # The headers may well be compiled into a shared library -- the tests make one -- and
@@ -215,6 +235,7 @@ if (C_ARES_ASYNC_ANYHTTP)
             GIT_TAG 4d7e3ea7949d108d5c6920dd4c5af01997afd5df
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
+        c_ares_async_skip_compile_commands("${anyhttp_SOURCE_DIR}")
     elseif (DEFINED ANYHTTP_API AND NOT ANYHTTP_API STREQUAL C_ARES_ASYNC_API)
         message(FATAL_ERROR "anyhttp::anyhttp is built for ANYHTTP_API=${ANYHTTP_API}, and "
                             "C_ARES_ASYNC_ANYHTTP needs it for C_ARES_ASYNC_API=${C_ARES_ASYNC_API}")
