@@ -86,6 +86,24 @@ option(C_ARES_ASYNC_ANYHTTP
        "Add DNS over QUIC (RFC 9250) and DNS over HTTPS (RFC 8484), with anyhttp: c_ares_async::anyhttp"
        OFF)
 
+#
+# Leaves the targets a fetched dependency has made, in its directory and below, out of
+# compile_commands.json. clangd would index their sources along with this project's, and would give
+# a header of this project the flags of one of theirs with a similar name: impl/resolver.ipp got
+# those of Corosio's resolver.cpp, without this project's include directory. It is the property of
+# each target, as the variable CMAKE_EXPORT_COMPILE_COMMANDS is no help: anyhttp sets it itself.
+#
+function(c_ares_async_skip_compile_commands directory)
+    get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
+    if (targets)
+        set_target_properties(${targets} PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+    endif()
+    get_property(subdirectories DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+    foreach (subdirectory IN LISTS subdirectories)
+        c_ares_async_skip_compile_commands("${subdirectory}")
+    endforeach()
+endfunction()
+
 # --------------------------------------------------------------------------------------------------
 #
 # Dependencies. The versions are kept in variables because the package configuration file asks
@@ -124,14 +142,16 @@ elseif (C_ARES_ASYNC_API STREQUAL "COROSIO")
         FetchContent_Declare(
             capy
             GIT_REPOSITORY https://github.com/cppalliance/capy.git
-            GIT_TAG 07ecb34749d2f9cbf8456b370d6aca69ab6b39b7
+            GIT_TAG 1953e17fd0f80f56fddc01e6557842ac19dee9e8
             EXCLUDE_FROM_ALL)
         FetchContent_Declare(
             corosio
             GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-            GIT_TAG 2d246de82c62a62d0da9c1e4c81a1865be7f9321
+            GIT_TAG 6c1c983fa7ff1d6077878c04635ec5f74c363b63
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(capy corosio)
+        c_ares_async_skip_compile_commands("${capy_SOURCE_DIR}")
+        c_ares_async_skip_compile_commands("${corosio_SOURCE_DIR}")
 
         #
         # The headers may well be compiled into a shared library -- the tests make one -- and
@@ -169,7 +189,8 @@ endif()
 
 #
 # anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: at the merge of
-# https://github.com/pgit/anyhttp/pull/66, with which a submit() over HTTP/3 waits for the server
+# https://github.com/pgit/anyhttp/pull/67, which moves its Capy and Corosio to the pins above.
+# https://github.com/pgit/anyhttp/pull/66 before that has a submit() over HTTP/3 wait for the server
 # to allow another stream where nothing of the session is held any more -- DNS over HTTPS on HTTP/3
 # at the server's limit. https://github.com/pgit/anyhttp/pull/62 before that has server::Config say
 # what to offer over TLS, for the tests of DNS over HTTPS on HTTP/1.1, and
@@ -212,9 +233,10 @@ if (C_ARES_ASYNC_ANYHTTP)
         FetchContent_Declare(
             anyhttp
             GIT_REPOSITORY https://github.com/pgit/anyhttp.git
-            GIT_TAG 4d7e3ea7949d108d5c6920dd4c5af01997afd5df
+            GIT_TAG 98d6df345d15e350b6e4a3db4a3fd9a97d823bca
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
+        c_ares_async_skip_compile_commands("${anyhttp_SOURCE_DIR}")
     elseif (DEFINED ANYHTTP_API AND NOT ANYHTTP_API STREQUAL C_ARES_ASYNC_API)
         message(FATAL_ERROR "anyhttp::anyhttp is built for ANYHTTP_API=${ANYHTTP_API}, and "
                             "C_ARES_ASYNC_ANYHTTP needs it for C_ARES_ASYNC_API=${C_ARES_ASYNC_API}")
