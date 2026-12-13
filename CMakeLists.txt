@@ -142,12 +142,12 @@ elseif (C_ARES_ASYNC_API STREQUAL "COROSIO")
         FetchContent_Declare(
             capy
             GIT_REPOSITORY https://github.com/cppalliance/capy.git
-            GIT_TAG 07ecb34749d2f9cbf8456b370d6aca69ab6b39b7
+            GIT_TAG 1953e17fd0f80f56fddc01e6557842ac19dee9e8
             EXCLUDE_FROM_ALL)
         FetchContent_Declare(
             corosio
             GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-            GIT_TAG 2d246de82c62a62d0da9c1e4c81a1865be7f9321
+            GIT_TAG 6c1c983fa7ff1d6077878c04635ec5f74c363b63
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(capy corosio)
         c_ares_async_skip_compile_commands("${capy_SOURCE_DIR}")
@@ -189,7 +189,8 @@ endif()
 
 #
 # anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: at the merge of
-# https://github.com/pgit/anyhttp/pull/66, with which a submit() over HTTP/3 waits for the server
+# https://github.com/pgit/anyhttp/pull/67, which moves its Capy and Corosio to the pins above.
+# https://github.com/pgit/anyhttp/pull/66 before that has a submit() over HTTP/3 wait for the server
 # to allow another stream where nothing of the session is held any more -- DNS over HTTPS on HTTP/3
 # at the server's limit. https://github.com/pgit/anyhttp/pull/62 before that has server::Config say
 # what to offer over TLS, for the tests of DNS over HTTPS on HTTP/1.1, and
@@ -232,7 +233,7 @@ if (C_ARES_ASYNC_ANYHTTP)
         FetchContent_Declare(
             anyhttp
             GIT_REPOSITORY https://github.com/pgit/anyhttp.git
-            GIT_TAG 4d7e3ea7949d108d5c6920dd4c5af01997afd5df
+            GIT_TAG 98d6df345d15e350b6e4a3db4a3fd9a97d823bca
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
         c_ares_async_skip_compile_commands("${anyhttp_SOURCE_DIR}")
