@@ -5,3 +5,6 @@ build
 build-*
 compile_commands.json
 callgrind.*
+sslkeylog.txt
+*.pcap
+*.pcapng
