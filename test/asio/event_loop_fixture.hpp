@@ -55,6 +55,27 @@ protected:
    }
 
    //
+   // What a resolver needs to be running, for as long as the object that this returns is there.
+   // On Corosio, that is run(), see corosio/event_loop_fixture.hpp. On Asio, a resolver runs as
+   // it is, so this is nothing: it is here for the tests that are the same on either runtime.
+   //
+   template <typename Resolver>
+   class launched
+   {
+   public:
+      launched(event_loop_fixture&, Resolver&) noexcept {}
+      ~launched() {} // NOLINT(modernize-use-equals-default): not trivial, so it is no unused variable
+      launched(const launched&) = delete;
+      launched& operator=(const launched&) = delete;
+   };
+
+   template <typename Resolver>
+   [[nodiscard]] launched<Resolver> launch(Resolver& resolver)
+   {
+      return {*this, resolver};
+   }
+
+   //
    // Runs the loop until 'done' says so. False if that takes longer than 'limit'.
    //
    template <typename Predicate>

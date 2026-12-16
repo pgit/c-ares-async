@@ -9,7 +9,8 @@
 //    address_text()          -- the text of an address that c-ares hands over in its wire format
 //    make_endpoint()         -- a TcpEndpoint of the runtime's own, from a sockaddr of c-ares'
 //
-// The timer that ares_timeout() asks for is the runtime layer's, detail::Timer.
+// The timer that ares_timeout() asks for is the runtime layer's, detail::Timer, on Asio. On
+// Corosio there is none: resolver::run() waits for the timeout itself, as it does for the sockets.
 //
 // asio/event_loop.hpp has the documentation of each, and corosio/event_loop.hpp the same
 // definitions in the same order.

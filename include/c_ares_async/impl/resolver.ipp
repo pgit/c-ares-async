@@ -14,6 +14,12 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
+#if C_ARES_ASYNC_COROSIO
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/when_any.hpp>
+#include <boost/corosio/delay.hpp>
+#endif
+
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -21,9 +27,12 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include <stop_token>
 #include <tuple>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
 {
@@ -67,11 +76,34 @@ struct resolver::socket_watch
       std::visit([](auto& descriptor) { descriptor.detach(); }, descriptor);
    }
 
+#if C_ARES_ASYNC_COROSIO
+   Task<error_code> wait(detail::wait_type type) const
+   {
+      return std::visit([&](const auto& descriptor) { return descriptor.wait(type); }, descriptor);
+   }
+#else
    template <typename F>
    void wait(detail::wait_type type, F&& on_ready)
    {
       std::visit([&](auto& descriptor) { descriptor.wait(type, std::forward<F>(on_ready)); },
                  descriptor);
+   }
+#endif
+
+   //
+   // Which way to wait, reading and writing: what c-ares asked for, unless there is a TLS
+   // handshake in flight. While there is, the socket is ours, not c-ares'. Waiting on what c-ares
+   // asked for would be wrong in both directions: a handshake that wants to read gets starved,
+   // and one that wants to read while c-ares waits for writability spins, because a connected
+   // socket is writable almost all of the time.
+   //
+   std::pair<bool, bool> interest() const
+   {
+      using interest = detail::tls_transport::interest;
+      if (tls_interest != interest::none)
+         return {tls_interest == interest::read, tls_interest == interest::write};
+
+      return {want_read, want_write};
    }
 
    ares_socket_t fd;
@@ -318,7 +350,11 @@ inline void addrinfo_callback(void* arg, int status, int timeouts, ares_addrinfo
 // --------------------------------------------------------------------------------------------------
 
 inline resolver::resolver(executor_type executor, const tls_options& tls)
+#if C_ARES_ASYNC_COROSIO
+   : m_executor(std::move(executor))
+#else
    : m_executor(std::move(executor)), m_timer(std::make_unique<detail::Timer>(m_executor))
+#endif
 {
    //
    // No ares_library_init() in here, and no ares_library_cleanup() in the destructor. Neither is
@@ -456,9 +492,19 @@ inline void resolver::set_logger(log_function logger) { m_logger = std::move(log
 
 inline resolver::~resolver()
 {
+#if C_ARES_ASYNC_COROSIO
+   if (m_background.joinable())
+   {
+      detail::log_error(m_logger, "destroyed while launched: join() it first");
+      std::terminate();
+   }
+#endif
+
    ares_destroy(m_channel); // fails pending queries with ARES_EDESTRUCTION and closes all sockets
    m_sockets.clear();
+#if C_ARES_ASYNC_ASIO
    m_timer->cancel();
+#endif
 }
 
 // --------------------------------------------------------------------------------------------------
@@ -616,8 +662,15 @@ inline void resolver::on_socket_state(ares_socket_t fd, bool readable, bool writ
    arm(socket);
 }
 
-inline void resolver::arm(const std::shared_ptr<socket_watch>& socket)
+inline void resolver::arm([[maybe_unused]] const std::shared_ptr<socket_watch>& socket)
 {
+#if C_ARES_ASYNC_COROSIO
+   //
+   // run() waits for whatever the sockets are interested in, as it finds them each time round.
+   // All it needs to hear is that there is something new.
+   //
+   wake();
+#else
    if (!socket->is_open())
       return;
 
@@ -627,18 +680,7 @@ inline void resolver::arm(const std::shared_ptr<socket_watch>& socket)
    // time that one runs the socket may be gone -- and the resolver with it, which is where every
    // socket goes in the end. So a socket that is still there says the resolver is, too.
    //
-
-   //
-   // While the handshake is in flight the socket is ours, not c-ares'. Waiting on what c-ares
-   // asked for would be wrong in both directions: a handshake that wants to read gets starved,
-   // and one that wants to read while c-ares waits for writability spins, because a connected
-   // socket is writable almost all of the time.
-   //
-   using interest = detail::tls_transport::interest;
-   const bool handshaking = socket->tls_interest != interest::none;
-   const bool want_read = handshaking ? socket->tls_interest == interest::read : socket->want_read;
-   const bool want_write =
-      handshaking ? socket->tls_interest == interest::write : socket->want_write;
+   const auto [want_read, want_write] = socket->interest();
 
    if (want_read && !socket->waiting_read)
    {
@@ -659,6 +701,7 @@ inline void resolver::arm(const std::shared_ptr<socket_watch>& socket)
                          on_socket_event(socket, ARES_FD_EVENT_WRITE, ec);
                    });
    }
+#endif
 }
 
 inline void resolver::on_socket_event(const std::shared_ptr<socket_watch>& socket,
@@ -714,6 +757,9 @@ inline void resolver::on_socket_event(const std::shared_ptr<socket_watch>& socke
 
 inline void resolver::update_timeout()
 {
+#if C_ARES_ASYNC_COROSIO
+   wake(); // run() asks ares_timeout() itself, each time round
+#else
    timeval tv{};
    if (ares_timeout(m_channel, nullptr, &tv) == nullptr)
    {
@@ -730,11 +776,171 @@ inline void resolver::update_timeout()
    // once it has been re-armed or cancelled -- nor after the resolver, and the timer with it, is
    // gone.
    //
-   m_timer->arm(delay, [this] {
-      detail::log_debug(m_logger, "query timeout");
-      ares_process_fds(m_channel, nullptr, 0, ARES_PROCESS_FLAG_NONE);
-      update_timeout();
-   });
+   m_timer->arm(delay, [this] { on_timeout(); });
+#endif
 }
+
+inline void resolver::on_timeout()
+{
+   detail::log_debug(m_logger, "query timeout");
+   ares_process_fds(m_channel, nullptr, 0, ARES_PROCESS_FLAG_NONE);
+   update_timeout();
+}
+
+#if C_ARES_ASYNC_COROSIO
+
+// --------------------------------------------------------------------------------------------------
+
+//
+// Whatever changes what there is to wait for -- a lookup that sends a query, a socket that c-ares
+// opens, a stop request that cancels the queries -- happens either while run() is suspended in
+// when_any, which this wakes it from, or while run() hands c-ares what it has waited for, after
+// which it looks at everything again anyway. A wakeup with nobody waiting is kept for the next
+// wait, which then comes back right away.
+//
+inline void resolver::wake()
+{
+   if (!m_processing)
+      m_wakeup.wake();
+}
+
+//
+// Structured concurrency with combinators only. Each time round, this makes a wait of its own for
+// everything there is to wait for -- each socket in each direction that c-ares, or the TLS
+// handshake, is interested in, the next timeout of c-ares', and a wakeup for whatever changes in
+// the meantime -- and races them with when_any. The first one that is through wins, the others
+// are stopped, and when_any comes back once every one of them is through. Then what won is handed
+// to c-ares, with nothing pending, and it starts over.
+//
+// That stops and starts a wait for every socket on every event, which a set of tasks that could
+// grow and shrink while it runs would do without. Capy has no such thing -- and a resolver has a
+// socket or two at a time.
+//
+// Every wait is a coroutine of its own, as when_any takes a range of one type only: the socket's,
+// Corosio's delay and Capy's waker are three.
+//
+inline IoTask<> resolver::run()
+{
+   using detail::wait_type;
+
+   const auto ready = [](std::shared_ptr<socket_watch> socket, wait_type type) -> IoTask<> {
+      co_return results<>{co_await socket->wait(type)};
+   };
+
+   const auto expired = [](std::chrono::steady_clock::duration delay) -> IoTask<> {
+      co_return co_await boost::corosio::delay(delay);
+   };
+
+   const auto woken = [](boost::capy::async_waker& wakeup) -> IoTask<> {
+      co_return co_await wakeup.wait();
+   };
+
+   //
+   // What each wait is for, by its index in the range.
+   //
+   struct cause
+   {
+      std::shared_ptr<socket_watch> socket; // or none, for the wakeup and the timeout
+      unsigned int event = ARES_FD_EVENT_NONE; // ARES_FD_EVENT_READ or _WRITE, for a socket
+      bool timeout = false;
+   };
+
+   //
+   // Two of these would wait on the one waker, which takes one waiter at a time.
+   //
+   if (m_running)
+      throw std::logic_error("c_ares_async::resolver::run: running already");
+
+   struct running
+   {
+      bool& flag;
+      explicit running(bool& flag) : flag(flag) { flag = true; }
+      ~running() { flag = false; }
+      running(const running&) = delete;
+      running& operator=(const running&) = delete;
+   };
+   const running guard(m_running);
+
+   detail::log_debug(m_logger, "running");
+   for (;;)
+   {
+      // Hoisted out of the condition: GCC cannot parse a co_await inside a member call.
+      const std::stop_token token = co_await boost::capy::this_coro::stop_token;
+      if (token.stop_requested())
+         break;
+
+      std::vector<IoTask<>> waits;
+      std::vector<cause> causes;
+
+      waits.push_back(woken(m_wakeup));
+      causes.emplace_back();
+
+      for (const auto& [fd, socket] : m_sockets)
+      {
+         if (!socket->is_open())
+            continue;
+
+         const auto [read, write] = socket->interest();
+         if (read)
+         {
+            waits.push_back(ready(socket, wait_type::read));
+            causes.push_back({.socket = socket, .event = ARES_FD_EVENT_READ});
+         }
+         if (write)
+         {
+            waits.push_back(ready(socket, wait_type::write));
+            causes.push_back({.socket = socket, .event = ARES_FD_EVENT_WRITE});
+         }
+      }
+
+      if (timeval tv{}; ares_timeout(m_channel, nullptr, &tv))
+      {
+         using namespace std::chrono;
+         waits.push_back(expired(
+            duration_cast<steady_clock::duration>(seconds(tv.tv_sec) + microseconds(tv.tv_usec))));
+         causes.push_back({.timeout = true});
+      }
+
+      //
+      // Nobody wins where every wait was stopped, which is what a stop request of our own does.
+      // The waits come back with an error then, and so does when_any.
+      //
+      const auto winner = co_await boost::capy::when_any(std::move(waits));
+      if (winner.index() == 0)
+         continue;
+
+      const auto& cause = causes[std::get<1>(winner)];
+      m_processing = true;
+      if (cause.socket)
+         on_socket_event(cause.socket, cause.event, {});
+      else if (cause.timeout)
+         on_timeout();
+      m_processing = false;
+   }
+
+   //
+   // Nothing will complete what is still pending once this is done: it fails now, rather than
+   // never.
+   //
+   detail::log_debug(m_logger, "stopped");
+   m_processing = true;
+   ares_cancel(m_channel);
+   m_processing = false;
+
+   co_return results<>{errors::canceled};
+}
+
+//
+// run(), started and joined the way detail::Background does it. See corosio/background.hpp.
+//
+inline void resolver::launch() { m_background.launch(m_executor, run()); }
+
+inline Task<void> resolver::join()
+{
+   m_background.request_stop();
+   co_await m_background.join();
+}
+
+#endif // C_ARES_ASYNC_COROSIO
 
 } // namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME

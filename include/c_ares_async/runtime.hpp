@@ -30,7 +30,7 @@
 //                 detail::clear_on_cancel(), which anyhttp has no need for, and
 //                 detail::initiate<Signature>()
 //    scheduling   detail::yield_now()
-//    engines      detail::Timer
+//    engines      detail::Timer, on Asio only: on Corosio, resolver::run() waits for the timeouts
 //
 // The implementation reaches the event loop itself through detail/event_loop.hpp.
 //

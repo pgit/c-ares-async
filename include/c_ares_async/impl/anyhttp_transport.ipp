@@ -43,12 +43,38 @@ inline void anyhttp_transport::descriptor::detach()
       std::exchange(m_bridge, nullptr)->cancel_wait();
 }
 
+#if C_ARES_ASYNC_COROSIO
+//
+// The bridge calls back, so this is that callback as an operation of the runtime's: a stop
+// request has the bridge call it back early, with errors::canceled. Only a wait for reading is
+// ever parked there; one for writing is called back right away.
+//
+// The bridge is taken along when the wait is made, as Descriptor does with its state. A
+// std::function has to be copyable, which the Completion is not, hence the shared_ptr.
+//
+inline Task<error_code> anyhttp_transport::descriptor::wait(wait_type type) const
+{
+   return [](std::shared_ptr<anyhttp_bridge> bridge, wait_type type) -> Task<error_code> {
+      if (!bridge)
+         co_return errors::canceled;
+
+      using signature = void(error_code);
+      auto [ec] = co_await initiate<signature>([&](Completion<signature> handler) {
+         on_cancel(handler, [bridge] { bridge->cancel_wait(); });
+         bridge->wait(type, [handler = std::make_shared<Completion<signature>>(std::move(
+                                handler))](const error_code& ec) { std::move(*handler)(ec); });
+      });
+      co_return ec;
+   }(m_bridge, type);
+}
+#else
 inline void anyhttp_transport::descriptor::wait(wait_type type,
                                                 std::function<void(const error_code&)> on_ready)
 {
    if (m_bridge)
       m_bridge->wait(type, std::move(on_ready));
 }
+#endif
 
 // --------------------------------------------------------------------------------------------------
 

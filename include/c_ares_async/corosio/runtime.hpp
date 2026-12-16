@@ -13,19 +13,15 @@
 #include <boost/capy/error.hpp>
 #include <boost/capy/ex/any_executor.hpp>
 #include <boost/capy/ex/await_context.hpp>
-#include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/ex/strand.hpp>
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/results.hpp>
 #include <boost/capy/task.hpp>
-#include <boost/corosio/delay.hpp>
 #include <boost/corosio/endpoint.hpp>
 #include <boost/corosio/ip_address.hpp>
 
 #include <cerrno>
-#include <chrono>
 #include <coroutine>
-#include <exception>
 #include <functional>
 #include <optional>
 #include <stop_token>
@@ -364,53 +360,10 @@ struct StrandExecutor
 // --------------------------------------------------------------------------------------------------
 
 //
-// A timer that calls back when it expires. Corosio has a re-armable timer in its detail namespace
-// only; what it offers is a delay, so every arm() is a wait of its own, which the next arm() or
-// cancel() stops.
+// There is no Timer here, which asio/runtime.hpp has for the timeouts of c-ares: it would have to
+// start a wait of its own, and on Corosio the resolver starts nothing. resolver::run() waits for
+// the timeout itself.
 //
-// A wait whose delay has expired may still be queued behind the executor when it is stopped: it
-// looks at its stop token again once it runs, so that a callback that has been replaced or
-// cancelled is never called.
-//
-class Timer
-{
-public:
-   explicit Timer(const Executor& executor) : executor_(executor) {}
-   Timer(const Timer&) = delete;
-   Timer& operator=(const Timer&) = delete;
-   ~Timer() { cancel(); }
-
-   template <typename Rep, typename Period, typename F>
-   void arm(std::chrono::duration<Rep, Period> delay, F&& on_expiry)
-   {
-      cancel();
-      stop_.emplace();
-      auto wait = [](std::chrono::steady_clock::duration delay,
-                     std::function<void()> on_expiry) -> Task<void> {
-         auto [ec] = co_await boost::corosio::delay(delay);
-         // Hoisted out of the condition: GCC cannot parse a co_await inside a member call.
-         const std::stop_token token = co_await boost::capy::this_coro::stop_token;
-         if (!ec && !token.stop_requested())
-            on_expiry();
-      };
-      boost::capy::run_async(
-         executor_, stop_->get_token(), []() noexcept {},
-         [](const std::exception_ptr&) noexcept {})(
-         wait(std::chrono::duration_cast<std::chrono::steady_clock::duration>(delay),
-              std::function<void()>(std::forward<F>(on_expiry))));
-   }
-
-   void cancel()
-   {
-      if (stop_)
-         stop_->request_stop();
-      stop_.reset();
-   }
-
-private:
-   Executor executor_;
-   std::optional<std::stop_source> stop_;
-};
 
 } // namespace detail
 

@@ -85,6 +85,16 @@ inline void run_main(Context& context, c_ares_async::Task<void> task, bool verbo
 }
 
 //
+// Runs 'work', which uses 'resolver', with what the resolver needs running next to it -- which is
+// nothing on Asio, where a resolver waits for its sockets and timeouts by itself.
+//
+template <typename T>
+inline c_ares_async::Task<T> next_to_run(c_ares_async::resolver&, c_ares_async::Task<T> work)
+{
+   co_return co_await std::move(work);
+}
+
+//
 // Runs every one of 'tasks' at once and waits for all of them. Cancelling the wait cancels every
 // task in it; what one of them throws is rethrown once they are all done.
 //

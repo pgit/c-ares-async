@@ -76,10 +76,68 @@ protected:
       return std::move(*result);
    }
 
+   void run(c_ares_async::Task<void> task)
+   {
+      bool done = false;
+      std::exception_ptr failed;
+
+      boost::capy::run_async(
+         executor(), [&]() noexcept { done = true; },
+         [&](std::exception_ptr error) noexcept { failed = error; })(std::move(task));
+
+      if (!run_until([&] { return done || failed != nullptr; }))
+         throw std::runtime_error("the coroutine did not complete in time");
+
+      if (failed)
+         std::rethrow_exception(failed);
+   }
+
    void start(c_ares_async::Task<void> task)
    {
       boost::capy::run_async(
          executor(), []() noexcept {}, [](std::exception_ptr) noexcept {})(std::move(task));
+   }
+
+   //
+   // A resolver's run(), for as long as the object that this returns is there: launched here, and
+   // joined when it goes, which steps the loops until join() is through. So it is declared after
+   // the resolver, and goes before it. A test that awaits run() itself, under when_any, has no
+   // need of it.
+   //
+   template <typename Resolver>
+   class launched
+   {
+   public:
+      launched(event_loop_fixture& fixture, Resolver& resolver)
+         : m_fixture(fixture), m_resolver(resolver)
+      {
+         m_resolver.launch();
+      }
+
+      ~launched()
+      {
+         try
+         {
+            m_fixture.run(m_resolver.join());
+         }
+         catch (const std::exception& error)
+         {
+            ADD_FAILURE() << "joining the resolver: " << error.what();
+         }
+      }
+
+      launched(const launched&) = delete;
+      launched& operator=(const launched&) = delete;
+
+   private:
+      event_loop_fixture& m_fixture;
+      Resolver& m_resolver;
+   };
+
+   template <typename Resolver>
+   [[nodiscard]] launched<Resolver> launch(Resolver& resolver)
+   {
+      return {*this, resolver};
    }
 
    //

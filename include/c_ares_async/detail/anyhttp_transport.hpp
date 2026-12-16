@@ -145,11 +145,20 @@ public:
    //
    void detach();
 
+#if C_ARES_ASYNC_COROSIO
+   //
+   // Waits until the socket is ready for 'type', as part of the coroutine that awaits it, the
+   // way the event loop's Descriptor does: the stop token of that coroutine cancels the wait, and
+   // so does detach(). Either way it comes back with errors::canceled.
+   //
+   Task<error_code> wait(wait_type type) const;
+#else
    //
    // Calls 'on_ready(error_code)' once, when the socket is ready for 'type', or with
    // errors::canceled where it is detached first.
    //
    void wait(wait_type type, std::function<void(const error_code&)> on_ready);
+#endif
 
 private:
    std::shared_ptr<anyhttp_bridge> m_bridge;

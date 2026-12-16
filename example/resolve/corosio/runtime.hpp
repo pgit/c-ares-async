@@ -18,6 +18,7 @@
 #include <boost/capy/results.hpp>
 #include <boost/capy/task.hpp>
 #include <boost/capy/when_all.hpp>
+#include <boost/capy/when_any.hpp>
 #include <boost/corosio/io_context.hpp>
 #include <boost/corosio/ip_address.hpp>
 #include <boost/corosio/resolver.hpp>
@@ -32,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -83,6 +85,36 @@ inline void run_main(Context& context, c_ares_async::Task<void> task, bool verbo
 
    if (failed)
       std::rethrow_exception(failed);
+}
+
+//
+// The resolver's run(), next to 'work' under capy::when_any. The work wins once it is through,
+// which stops run(), and both are done before this is. It never fails, so that it is the winner
+// whatever came of it -- when_any takes nothing that fails for one -- and once a stop request has
+// stopped run() as well.
+//
+template <typename T>
+inline c_ares_async::Task<T> next_to_run(c_ares_async::resolver& resolver,
+                                         c_ares_async::Task<T> work)
+{
+   if constexpr (std::is_void_v<T>)
+   {
+      std::ignore = co_await boost::capy::when_any(
+         resolver.run(), [](c_ares_async::Task<void> work) -> c_ares_async::IoTask<> {
+            co_await std::move(work);
+            co_return {};
+         }(std::move(work)));
+   }
+   else
+   {
+      auto winner = co_await boost::capy::when_any(
+         resolver.run(), [](c_ares_async::Task<T> work) -> c_ares_async::IoTask<T> {
+            auto result = co_await std::move(work);
+            co_return {c_ares_async::error_code(), std::move(result)};
+         }(std::move(work)));
+
+      co_return std::get<2>(std::move(winner));
+   }
 }
 
 //

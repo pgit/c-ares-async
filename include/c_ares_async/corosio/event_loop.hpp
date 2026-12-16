@@ -10,7 +10,6 @@
 #include <c_ares_async/runtime.hpp>
 
 #include <boost/capy/cond.hpp>
-#include <boost/capy/ex/run_async.hpp>
 #include <boost/corosio/endpoint.hpp>
 #include <boost/corosio/ip_address.hpp>
 #include <boost/corosio/ipv4_address.hpp>
@@ -24,10 +23,8 @@
 
 #include <array>
 #include <cstring>
-#include <exception>
 #include <memory>
 #include <optional>
-#include <stop_token>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -50,10 +47,13 @@ enum class wait_type
 // of the right kind, so which one it is comes from SO_TYPE. Either way nothing but wait() is ever
 // called on it, and release() hands the descriptor back to c-ares' ownership.
 //
+// Unlike Asio's, this one starts nothing of its own: wait() is a coroutine that its caller
+// awaits, which is resolver::run(). See there.
+//
 class Descriptor
 {
 public:
-   Descriptor(const Executor& executor, int fd) : executor_(executor)
+   Descriptor(const Executor& executor, int fd)
    {
       int type = 0;
       socklen_t length = sizeof(type);
@@ -79,15 +79,14 @@ public:
    bool is_open() const noexcept { return impl_ != nullptr; }
 
    //
-   // The waits that are still pending hold the socket alive until they have been stopped and
-   // their tasks are through, which is why the state lives in a shared_ptr of its own.
+   // A wait that is still pending holds the socket alive until it is through, which is why the
+   // state lives in a shared_ptr of its own: release() cancels it, and it completes later.
    //
    void detach()
    {
       if (!impl_)
          return;
 
-      impl_->stop.request_stop();
       std::visit(
          [](auto& socket) {
             if constexpr (!std::is_same_v<std::decay_t<decltype(socket)>, std::monostate>)
@@ -100,30 +99,31 @@ public:
    }
 
    //
-   // The wait is posted before it is even started: c-ares hands us its sockets from inside
-   // ares_process_fds(), through the socket state callback, so a wait armed from there would
-   // otherwise be started -- and a readiness that holds already completed, and its callback
-   // called -- on the stack of that very call. c-ares does not survive being re-entered like
-   // that: it closes its connections underneath itself and comes apart.
+   // Waits until the socket is ready for 'type', as part of the coroutine that awaits it: its
+   // stop token cancels the wait, and so does detach(). Either way it comes back with
+   // errors::canceled, and with no error where the socket is ready.
    //
-   // Corosio answers "is this socket ready" with a poll() of its own before it parks anything,
-   // which is what makes this the common case rather than a rare one, where Asio only ever
-   // completes a wait from its own event loop.
+   // The state is taken along when the wait is made, not when it starts: what awaits it may well
+   // start it later, by which time the socket may have been detached.
    //
-   template <typename F>
-   void wait(wait_type type, F&& on_ready)
-   {
-      auto wait = [](std::shared_ptr<state> impl, wait_type type,
-                     std::decay_t<F> on_ready) -> Task<void> {
-         co_await yield_now();
-         on_ready(co_await impl->wait(type));
-      };
-      boost::capy::run_async(
-         executor_, impl_->stop.get_token(), []() noexcept {},
-         [](const std::exception_ptr&) noexcept {})(wait(impl_, type, std::forward<F>(on_ready)));
-   }
+   // Corosio answers "is this socket ready" with a poll() of its own before it parks anything, so
+   // the wait may well complete right where it starts. That is no problem as long as nobody
+   // starts it from inside c-ares, which does not survive being re-entered: resolver::run() starts
+   // its waits from its own loop, with nothing of c-ares' on the stack.
+   //
+   Task<error_code> wait(wait_type type) const { return wait(impl_, type); }
 
 private:
+   struct state;
+
+   static Task<error_code> wait(std::shared_ptr<state> impl, wait_type type)
+   {
+      if (!impl)
+         co_return errors::canceled;
+
+      co_return co_await impl->wait(type);
+   }
+
    struct state
    {
       //
@@ -157,10 +157,8 @@ private:
       }
 
       std::variant<std::monostate, boost::corosio::tcp_socket, boost::corosio::udp_socket> socket;
-      std::stop_source stop;
    };
 
-   Executor executor_;
    std::shared_ptr<state> impl_;
 };
 

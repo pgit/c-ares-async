@@ -7,6 +7,7 @@
 //
 //    Context                 -- the event loop to run everything on
 //    run_main()              -- spawn the lookups, cancel them on a signal, run the loop
+//    next_to_run()           -- what a resolver needs running while it is used
 //    when_all()              -- the workers of --concurrency, all of them at once
 //    observe_cancellation(), cancelled()
 //    native_resolver         -- the resolver of the runtime itself, which --native compares against

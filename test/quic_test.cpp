@@ -75,7 +75,7 @@ protected:
       // context would not free what anyhttp holds on to until it is through. That is the
       // resolver's context, on either runtime, which is where anyhttp's side of the server is.
       //
-      resolver.reset();
+      destroy_resolver();
       server.shutdown();
       context.restart();
       context.run_for(std::chrono::seconds(10));
@@ -102,12 +102,25 @@ protected:
 
    void make_resolver(const tls_options& tls)
    {
+      running.reset(); // joins the one there was, if any
       resolver = std::make_unique<c_ares_async::resolver>(executor(), tls);
+      running = std::make_unique<launched<c_ares_async::resolver>>(*this, *resolver);
       resolver->set_logger([this](log_level level, std::string_view message) {
          messages.emplace_back(level, message);
       });
 
       ASSERT_FALSE(resolver->set_servers(server.quic_address()));
+   }
+
+   //
+   // Joined first, as a resolver that is launched has to be, see event_loop_fixture.hpp: what was
+   // pending fails then, and the bridges still have their connections and their queries out when
+   // it goes.
+   //
+   void destroy_resolver()
+   {
+      running.reset();
+      resolver.reset();
    }
 
    auto resolve(std::string_view host) { return run(resolver->resolve(std::string(host), "443")); }
@@ -123,6 +136,7 @@ protected:
 
    fake_dns_server server{server_executor()};
    std::unique_ptr<c_ares_async::resolver> resolver;
+   std::unique_ptr<launched<c_ares_async::resolver>> running; // after it: goes first
    std::vector<std::pair<log_level, std::string>> messages;
    std::string trusted;
 };
@@ -357,7 +371,7 @@ TEST_F(DnsOverQuic, LetsGoOfAQueryInFlightWhenDestroyed)
    }(*resolver, result));
 
    ASSERT_TRUE(run_until([&] { return !server.quic_ids().empty(); }));
-   resolver.reset();
+   destroy_resolver();
 
    //
    // The bridge has a stream open, and the connection, and goes on after the resolver: it must not
@@ -388,7 +402,7 @@ TEST_F(DnsOverQuic, LetsGoOfAConnectionBeingMadeWhenDestroyed)
    }(*resolver, result));
 
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(50));
-   resolver.reset();
+   destroy_resolver();
 
    ASSERT_TRUE(run_until([&] { return result.has_value(); }));
    EXPECT_EQ(std::get<0>(*result), c_ares_async::errors::canceled);
@@ -520,7 +534,7 @@ TEST_F(DnsOverQuicOneStream, LetsGoOfAQueryWaitingForAStreamWhenDestroyed)
    ASSERT_TRUE(run_until([&] { return !server.quic_ids().empty(); }));
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(50));
    EXPECT_EQ(server.quic_ids().size(), 1u);
-   resolver.reset();
+   destroy_resolver();
 
    ASSERT_TRUE(run_until([&] { return result.has_value(); }));
    EXPECT_EQ(std::get<0>(*result), c_ares_async::errors::canceled);

@@ -89,7 +89,7 @@ protected:
       // The resolver, the server, and then whatever they leave on the context, until there is
       // nothing left: sessions that are ending, mostly, see DnsOverQuic.
       //
-      resolver.reset();
+      destroy_resolver();
       server.shutdown();
       context.restart();
       context.run_for(std::chrono::seconds(10));
@@ -126,12 +126,25 @@ protected:
 
    void make_resolver(const tls_options& tls)
    {
+      running.reset(); // joins the one there was, if any
       resolver = std::make_unique<c_ares_async::resolver>(executor(), tls);
+      running = std::make_unique<launched<c_ares_async::resolver>>(*this, *resolver);
       resolver->set_logger([this](log_level level, std::string_view message) {
          messages.emplace_back(level, message);
       });
 
       ASSERT_FALSE(resolver->set_servers(server.https_address()));
+   }
+
+   //
+   // Joined first, as a resolver that is launched has to be, see event_loop_fixture.hpp: what was
+   // pending fails then, and the bridges still have their connections and their queries out when
+   // it goes.
+   //
+   void destroy_resolver()
+   {
+      running.reset();
+      resolver.reset();
    }
 
    auto resolve(std::string_view host) { return run(resolver->resolve(std::string(host), "443")); }
@@ -169,6 +182,7 @@ protected:
 
    fake_dns_server server{server_executor()};
    std::unique_ptr<c_ares_async::resolver> resolver;
+   std::unique_ptr<launched<c_ares_async::resolver>> running; // after it: goes first
    std::vector<std::pair<log_level, std::string>> messages;
    std::string trusted;
 };
@@ -513,7 +527,7 @@ TEST_P(DnsOverHttps, LetsGoOfAQueryInFlightWhenDestroyed)
    }(*resolver, result));
 
    ASSERT_TRUE(run_until([&] { return !server.https_requests().empty(); }));
-   resolver.reset();
+   destroy_resolver();
 
    //
    // The bridge has requests out, and the session, and goes on after the resolver: it must not
@@ -547,7 +561,7 @@ TEST_P(DnsOverHttps, LetsGoOfAConnectionBeingMadeWhenDestroyed)
    }(*resolver, result));
 
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(50));
-   resolver.reset();
+   destroy_resolver();
 
    ASSERT_TRUE(run_until([&] { return result.has_value(); }));
    EXPECT_EQ(std::get<0>(*result), c_ares_async::errors::canceled);
@@ -691,7 +705,7 @@ TEST_P(DnsOverHttp11, AsksOneQueryAtATime)
    EXPECT_EQ(server.https_requests().size(), 1u);
    EXPECT_TRUE(logged(log_level::info, "over HTTP/1.1"));
 
-   resolver.reset();
+   destroy_resolver();
    ASSERT_TRUE(run_until([&] { return result.has_value(); }));
    EXPECT_EQ(std::get<0>(*result), c_ares_async::errors::canceled);
 }

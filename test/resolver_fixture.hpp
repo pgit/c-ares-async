@@ -15,8 +15,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 class resolver_fixture : public event_loop_fixture
 {
@@ -38,8 +40,11 @@ protected:
    }
 
    //
-   // In this order, as the resolver and the server both hang on to their loops.
+   // In this order, as the resolver and the server both hang on to their loops -- and the
+   // resolver is joined before it goes, on Corosio, see event_loop_fixture.hpp. A test may join it
+   // earlier, by resetting 'running'.
    //
    fake_dns_server server{server_executor()};
    c_ares_async::resolver resolver{executor()};
+   std::optional<launched<c_ares_async::resolver>> running{std::in_place, *this, resolver};
 };

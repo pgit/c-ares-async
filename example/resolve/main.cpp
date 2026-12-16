@@ -911,7 +911,8 @@ Task<std::optional<std::string>> lookupServers(const c_ares_async::Executor& exe
       }
 
       out->debug("looking up DNS server {}...", named->name);
-      const auto [ec, endpoints] = co_await resolver->resolve(std::string(named->name), "");
+      const auto [ec, endpoints] =
+         co_await app::next_to_run(*resolver, resolver->resolve(std::string(named->name), ""));
       if (ec || endpoints.empty())
       {
          if (ec != c_ares_async::errors::canceled)
@@ -955,8 +956,10 @@ Task<void> resolveWithAres(const c_ares_async::Executor& executor, const Config&
       co_return;
    }
 
-   co_await resolveAll(
-      config, [&](const std::string& host) { return lookupWithAres(resolver, config, host); });
+   co_await app::next_to_run(
+      resolver, resolveAll(config, [&](const std::string& host) {
+         return lookupWithAres(resolver, config, host);
+      }));
 }
 
 int main(int argc, char* argv[])

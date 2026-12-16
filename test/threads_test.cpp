@@ -19,6 +19,7 @@
 #if C_ARES_ASYNC_COROSIO
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/ex/strand.hpp>
+#include <boost/capy/when_any.hpp>
 #include <boost/corosio/io_context.hpp>
 #include <boost/corosio/ip_address.hpp>
 
@@ -154,6 +155,44 @@ Task<tally> look_up(c_ares_async::resolver& resolver, Executor executor, int fir
 }
 
 //
+// What a resolver needs running while it is used, which on Corosio is its run(): next to the
+// lookups under when_any, which stops it once they are through, or launched on its own and joined
+// before the resolver goes. On Asio a resolver runs as it is, and each of these is nothing.
+//
+#if C_ARES_ASYNC_COROSIO
+
+Task<tally> next_to_run(c_ares_async::resolver& resolver, Task<tally> lookups)
+{
+   auto winner = co_await boost::capy::when_any(
+      resolver.run(), [](Task<tally> lookups) -> c_ares_async::IoTask<tally> {
+         auto result = co_await std::move(lookups);
+         co_return {c_ares_async::error_code(), result};
+      }(std::move(lookups)));
+
+   if (winner.index() != 2)
+      co_return tally{};
+
+   co_return std::get<2>(winner);
+}
+
+void launch(c_ares_async::resolver& resolver) { resolver.launch(); }
+
+Task<void> join(c_ares_async::resolver& resolver) { co_await resolver.join(); }
+
+#else
+
+Task<tally> next_to_run(c_ares_async::resolver&, Task<tally> lookups)
+{
+   co_return co_await std::move(lookups);
+}
+
+void launch(c_ares_async::resolver&) {}
+
+Task<void> join(c_ares_async::resolver&) { co_return; }
+
+#endif
+
+//
 // Runs 'context' on 'threads' threads until it runs out of work, which is once every coroutine
 // started on it is through and every resolver made on it is gone. False where that takes longer
 // than 'limit'.
@@ -262,7 +301,7 @@ protected:
          co_return tally{};
 
       resolver.set_logger(logger(executor));
-      co_return co_await look_up(resolver, executor, first, count);
+      co_return co_await next_to_run(resolver, look_up(resolver, executor, first, count));
    }
 
    c_ares_async::tls_options tls;
@@ -288,7 +327,8 @@ TEST_P(Threads, ShareOneResolverThroughAStrand)
    //
    // One resolver on a strand of a context that four threads run, made before the threads start.
    // Eight coroutines on that strand have their lookups in flight at the same time, and the last
-   // one through destroys the resolver, in the strand as well.
+   // one through joins the resolver and destroys it, in the strand as well. On Corosio it is
+   // launched for that, as none of the eight is the one to run it next to its lookups.
    //
    Context context;
    const auto strand = make_strand(context);
@@ -296,6 +336,7 @@ TEST_P(Threads, ShareOneResolverThroughAStrand)
    auto resolver = std::make_unique<c_ares_async::resolver>(strand, tls);
    ASSERT_FALSE(resolver->set_servers(servers));
    resolver->set_logger(logger(strand));
+   launch(*resolver);
 
    constexpr int workers = 8;
    int running = workers; // only ever touched in the strand
@@ -303,7 +344,10 @@ TEST_P(Threads, ShareOneResolverThroughAStrand)
    const auto worker = [&](int first, int count) -> Task<tally> {
       const auto result = co_await look_up(*resolver, strand, first, count);
       if (--running == 0)
+      {
+         co_await join(*resolver);
          resolver.reset();
+      }
 
       co_return result;
    };

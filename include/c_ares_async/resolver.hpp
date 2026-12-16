@@ -28,6 +28,10 @@
 
 #if C_ARES_ASYNC_ASIO
 #include <boost/asio/async_result.hpp>
+#else
+#include <c_ares_async/corosio/background.hpp>
+
+#include <boost/capy/ex/async_waker.hpp>
 #endif
 
 /** Name resolution with c-ares, as asynchronous operations of the runtime
@@ -67,7 +71,7 @@ class anyhttp_transport;
     @par Thread safety
     Distinct objects: safe. Shared objects: unsafe. A resolver also works
     on its own, when one of its sockets is ready or its timer expires, and
-    does so on its executor. Where the context runs on more than one thread,
+    does so on its executor -- on Corosio, in @ref run. Where the context runs on more than one thread,
     make that executor a strand, and use the resolver from inside that
     strand only: start lookups from a coroutine on it, cancel them from
     there, configure and destroy the resolver there. On Corosio, the
@@ -91,6 +95,14 @@ class anyhttp_transport;
     destructor but handed to their executors, so the context has to run once
     more for them to be.
 
+    @par Corosio: run()
+    On Corosio, the resolver starts nothing of its own. Its sockets and its
+    timeouts are waited for in @ref run, which runs next to the lookups,
+    under `boost::capy::when_any`, and is through before the resolver goes.
+    Nothing is received without it. Where there is no coroutine to run it
+    in, @ref launch starts it on its own, and @ref join waits for it before
+    the resolver goes.
+
     @par Example
     @code
     boost::asio::awaitable<void> lookup(std::string host)
@@ -104,7 +116,7 @@ class anyhttp_transport;
     @endcode
 
     The same on either runtime, where the error is wanted rather than an
-    exception:
+    exception -- on Corosio, with @ref run next to it:
 
     @code
     c_ares_async::Task<void> lookup(c_ares_async::Executor executor, std::string host)
@@ -302,6 +314,95 @@ public:
     */
    IoTask<https_results_type> resolve_https(std::string host);
 
+#if C_ARES_ASYNC_COROSIO
+
+   /** Does the work of the resolver that no lookup is waiting for, for as
+       long as it is not stopped. Corosio only.
+
+       A lookup sends its queries, but the waiting -- for the sockets of
+       c-ares to become ready, and for its timeouts -- is done here, in the
+       coroutine that awaits this: the resolver starts nothing of its own.
+       Without it, nothing is ever received, and a lookup waits until it is
+       stopped.
+
+       It is meant to run next to the work that does the lookups, as part of
+       the same coroutine, which `boost::capy::when_any` does: the work wins
+       once it is done, that stops this, and the two are through before the
+       coroutine goes on -- and before the resolver goes.
+
+       @code
+       c_ares_async::Task<void> lookup(std::string host)
+       {
+          c_ares_async::resolver resolver(co_await boost::capy::this_coro::executor);
+
+          auto work = [&]() -> c_ares_async::IoTask<> {
+             auto [ec, endpoints] = co_await resolver.resolve(host, "443");
+             for (const auto& endpoint : endpoints)
+                std::cout << endpoint << '\n';
+             co_return {}; // done, whatever came of it: stops run()
+          };
+
+          co_await boost::capy::when_any(resolver.run(), work());
+       }
+       @endcode
+
+       `when_any` takes only a branch that comes back without an error for
+       a winner, and stops nothing for one that does not. The work has to
+       come back without one once it is done, the way it does above, or
+       this goes on, and `when_any` with it.
+
+       There is one at a time, whether it is awaited here or started by
+       @ref launch. It may be started again once it is done.
+
+       @par Cancellation
+       It comes back once its stop token is triggered, and fails what is
+       still pending with @ref errors::canceled on the way, as there is
+       nothing to complete it otherwise.
+
+       @par Exceptions
+       `std::logic_error` where it is running already.
+
+       @return @ref errors::canceled, once it is stopped.
+    */
+   IoTask<> run();
+
+   /** Starts @ref run on its own, on the executor of the resolver, for where
+       there is no coroutine to run it in next to the lookups. Corosio only.
+
+       Whatever starts it has to @ref join it before the resolver goes: a
+       resolver that is destroyed while it is launched ends the program with
+       `std::terminate`, as a `std::thread` does that is still joinable --
+       @ref run would go on with a resolver that is not there any more. So
+       the executor has to be there until then as well, which one of an
+       `io_context` or a strand on it is.
+
+       @code
+       resolver.launch();
+       auto [ec, endpoints] = co_await resolver.resolve(host, "443");
+       co_await resolver.join();
+       @endcode
+
+       @par Exceptions
+       `std::logic_error` where it is launched already, and not joined.
+    */
+   void launch();
+
+   /** Stops what @ref launch started, and waits until it is through: what
+       was pending then has failed with @ref errors::canceled, and nothing
+       of the resolver's is left running. Corosio only.
+
+       It is not stopped itself, by the stop token of whoever awaits it: what
+       it waits for is the end of what it has stopped, which does not take
+       long. Nothing to wait for where nothing is launched. The resolver may
+       be launched again afterwards.
+
+       @par Exceptions
+       What @ref run threw, if anything.
+    */
+   Task<void> join();
+
+#endif // C_ARES_ASYNC_COROSIO
+
 #if C_ARES_ASYNC_ASIO
 
    /** A completion handler of @ref async_resolve, whatever its type. */
@@ -393,9 +494,28 @@ private:
                         const error_code& ec);
 
    void update_timeout();
+   void on_timeout();
 
    executor_type m_executor;
+#if C_ARES_ASYNC_COROSIO
+   //
+   // How run() hears of something to wait for that it is not waiting for yet: a socket c-ares
+   // has opened, or a timeout that has changed. 'm_processing' is true while run() is doing what
+   // it waited for, and looks again at everything after that anyway.
+   //
+   void wake();
+   boost::capy::async_waker m_wakeup;
+   bool m_processing = false;
+   bool m_running = false; // run() is, see there
+
+   //
+   // What launch() started, if anything. Its destructor would end the program as well, but only
+   // after the channel is gone, which is too late to say why.
+   //
+   detail::Background m_background;
+#else
    std::unique_ptr<detail::Timer> m_timer;
+#endif
    ares_channel_t* m_channel = nullptr;
    log_function m_logger; // declared ahead of the transport, which keeps a reference to it
    std::unique_ptr<detail::tls_transport> m_tls; // null unless DNS over TLS was asked for
