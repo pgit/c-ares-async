@@ -37,6 +37,7 @@
 #include <memory>
 #include <stdexcept>
 #include <stop_token>
+#include <tuple>
 #include <utility>
 
 namespace c_ares_async::inline corosio::detail
@@ -100,7 +101,7 @@ public:
          co_return;
 
       const auto state = m_state;
-      co_await boost::capy::run(state->executor, std::stop_token())(wait(state));
+      std::ignore = co_await boost::capy::run(state->executor, std::stop_token())(wait(state));
 
       if (m_state == state)
          m_state.reset();

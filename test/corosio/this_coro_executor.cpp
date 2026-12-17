@@ -63,15 +63,11 @@ namespace
 {
 struct yield
 {
-   boost::capy::continuation continuation;
-
    bool await_ready() const noexcept { return false; }
    std::coroutine_handle<> await_suspend(std::coroutine_handle<> h,
                                          const boost::capy::await_context* env)
    {
-      continuation.h = h;
-      continuation.owner = env->owner;
-      env->executor.post(continuation);
+      env->executor.post(env->park(h));
       return std::noop_coroutine();
    }
    void await_resume() const noexcept {}

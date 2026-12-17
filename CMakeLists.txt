@@ -142,12 +142,12 @@ elseif (C_ARES_ASYNC_API STREQUAL "COROSIO")
         FetchContent_Declare(
             capy
             GIT_REPOSITORY https://github.com/cppalliance/capy.git
-            GIT_TAG 1953e17fd0f80f56fddc01e6557842ac19dee9e8
+            GIT_TAG e889acc0639ac0628c516f9b86751877c79f8401
             EXCLUDE_FROM_ALL)
         FetchContent_Declare(
             corosio
             GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-            GIT_TAG 6c1c983fa7ff1d6077878c04635ec5f74c363b63
+            GIT_TAG 99f70fa6d08ae14fb893aafc9064e2b5cbaa5ab8
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(capy corosio)
         c_ares_async_skip_compile_commands("${capy_SOURCE_DIR}")
@@ -188,8 +188,11 @@ else()
 endif()
 
 #
-# anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: at the merge of
-# https://github.com/pgit/anyhttp/pull/67, which moves its Capy and Corosio to the pins above.
+# anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: for now at the tip of
+# its branch join-background-work, not merged yet, which has Server, Session and quic::Connection
+# join what they run in the background (https://github.com/pgit/anyhttp/issues/73), on the Capy and
+# Corosio pinned above. Before that, the merge of https://github.com/pgit/anyhttp/pull/67 moved its
+# Capy and Corosio to the pins of 2026-12-04.
 # https://github.com/pgit/anyhttp/pull/66 before that has a submit() over HTTP/3 wait for the server
 # to allow another stream where nothing of the session is held any more -- DNS over HTTPS on HTTP/3
 # at the server's limit. https://github.com/pgit/anyhttp/pull/62 before that has server::Config say
@@ -233,7 +236,7 @@ if (C_ARES_ASYNC_ANYHTTP)
         FetchContent_Declare(
             anyhttp
             GIT_REPOSITORY https://github.com/pgit/anyhttp.git
-            GIT_TAG 98d6df345d15e350b6e4a3db4a3fd9a97d823bca
+            GIT_TAG 35052c4ed145f624040a7d430a3a87efc09103c6
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
         c_ares_async_skip_compile_commands("${anyhttp_SOURCE_DIR}")
