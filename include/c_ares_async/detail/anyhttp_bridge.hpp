@@ -55,12 +55,16 @@ inline constexpr std::size_t dns_max_message_size = 65535;
 // this one, which say how to connect, what to do with a query and how to end the connection. All
 // of it runs on the resolver's executor, so it needs no lock.
 //
+// Those coroutines run in the transport's scope, see launch(), down to the one that ends the
+// connection. So once the scope is joined, nothing of the bridge runs any more, and nothing of
+// anyhttp's connection either. See anyhttp_transport::join().
+//
 // It is written once, for either runtime. What it does on the runtime is anyhttp's runtime layer
 // -- starting coroutines, posting, waiting for one of two things -- as the bridge is only ever
 // compiled along with anyhttp, which has that layer for both.
 //
-// Every coroutine of a bridge yields before it does anything else. anyhttp::launch() starts one
-// from the executor's queue on Asio, as co_spawn() does, but right away on Corosio, where the
+// Every coroutine of a bridge yields before it does anything else. The scope starts one from the
+// executor's queue on Asio, as co_spawn() does, but right away on Corosio, where the
 // caller is on the executor already -- and what launches them is c-ares, in the middle of
 // aconnect(), asendto() or aclose(). This way, they start the same way on both runtimes, after
 // c-ares is through.
@@ -71,10 +75,13 @@ public:
    //
    // 'protocol' is what the log messages call it: "DoQ" or "DoH".
    //
-   anyhttp_bridge(const Executor& executor, ares_socket_t fd, int domain,
-                  const tls_options& options, const log_function& logger, std::string_view protocol)
-      : m_executor(executor), m_fd(fd), m_domain(domain), m_options(options), m_logger(&logger),
-        m_protocol(protocol)
+   // 'scope' is the transport's, which the coroutines of the bridge run in.
+   //
+   anyhttp_bridge(const Executor& executor, const anyhttp::Scope& scope, ares_socket_t fd,
+                  int domain, const tls_options& options, const log_function& logger,
+                  std::string_view protocol)
+      : m_executor(executor), m_scope(scope), m_fd(fd), m_domain(domain), m_options(options),
+        m_logger(&logger), m_protocol(protocol)
    {
    }
 
@@ -255,6 +262,11 @@ protected:
    }
 
    //
+   // Starts a coroutine of the bridge on its executor, in the transport's scope.
+   //
+   void launch(Task<void> task) { m_scope.launch(m_executor, std::move(task)); }
+
+   //
    // The shared_ptr to the derived class that a coroutine of it keeps the bridge alive with.
    //
    template <typename Derived>
@@ -303,6 +315,7 @@ private:
    }
 
    Executor m_executor;
+   anyhttp::Scope m_scope; // the transport's: a copy is the same scope
    ares_socket_t m_fd; // c-ares' descriptor, which is what the log messages go by
    int m_domain;
    tls_options m_options;

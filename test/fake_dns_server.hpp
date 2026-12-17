@@ -151,6 +151,7 @@ public:
    void set_quic_hold(bool hold);
 
    std::size_t quic_connections() const; // that negotiated "doq"
+   std::size_t quic_connections_over() const; // of those, the ones the client has ended
    const std::vector<unsigned>& quic_ids() const; // the message ID of every query, in order
 
    //

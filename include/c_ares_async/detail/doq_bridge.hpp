@@ -47,14 +47,14 @@ enum class doq_error : std::uint64_t
 class doq_bridge final : public anyhttp_bridge
 {
 public:
-   doq_bridge(const Executor& executor, ares_socket_t fd, int domain, const tls_options& options,
-              const log_function& logger)
-      : anyhttp_bridge(executor, fd, domain, options, logger, "DoQ")
+   doq_bridge(const Executor& executor, const anyhttp::Scope& scope, ares_socket_t fd, int domain,
+              const tls_options& options, const log_function& logger)
+      : anyhttp_bridge(executor, scope, fd, domain, options, logger, "DoQ")
    {
    }
 
 private:
-   void connect() override { anyhttp::launch(executor(), run(self<doq_bridge>())); }
+   void connect() override { launch(run(self<doq_bridge>())); }
 
    void on_query(std::string query) override
    {
@@ -75,9 +75,21 @@ private:
       // or the two keep each other where the context does not run that long. The opens that wait
       // for a stream fail with it.
       //
-      auto connection = std::move(m_connection);
-      connection.close(static_cast<std::uint64_t>(doq_error::no_error));
+      // What waits for the closing period is a coroutine of the scope's, which joins the
+      // connection: it is over once that is.
+      //
+      if (m_connection)
+      {
+         auto connection = std::move(m_connection);
+         connection.close(static_cast<std::uint64_t>(doq_error::no_error));
+         launch(join(std::move(connection)));
+      }
    }
+
+   //
+   // Waits until the connection, which is closed, is over.
+   //
+   static Task<void> join(anyhttp::quic::Connection connection) { co_await connection.join(); }
 
    //
    // The connection, and then the queries that have waited for it.
@@ -124,6 +136,7 @@ private:
       if (self->is_stopped())
       {
          connection.close(static_cast<std::uint64_t>(doq_error::no_error));
+         co_await connection.join();
          co_return;
       }
 
@@ -142,7 +155,7 @@ private:
       self->log(log_level::info, "established with {}, verified for '{}'{}", self->server(),
                 self->options().hostname, self->options().verify ? "" : " NOT (verify is off)");
 
-      anyhttp::launch(self->executor(), watch(self));
+      self->launch(watch(self));
 
       for (auto& query : std::exchange(self->m_pending, {}))
          self->start_exchange(std::move(query));
@@ -175,7 +188,7 @@ private:
 
    void start_exchange(std::string query)
    {
-      anyhttp::launch(executor(), exchange(self<doq_bridge>(), std::move(query)));
+      launch(exchange(self<doq_bridge>(), std::move(query)));
    }
 
    //

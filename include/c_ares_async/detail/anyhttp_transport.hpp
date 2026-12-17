@@ -95,6 +95,21 @@ public:
    //
    std::optional<descriptor> find_descriptor(ares_socket_t fd) const;
 
+   //
+   // Ends every connection there is, and waits until nothing of them runs any more: what the
+   // bridges run, down to anyhttp's coroutines that drive the connections. That is the orderly
+   // end of each, which waits for the server as long as anyhttp lets it, see the bridges'
+   // on_stop(). The caller's stop token does not cut it short.
+   //
+   // c-ares keeps its sockets, whose bridges are stopped now: once it reads one again, it reads
+   // the end of the stream, and makes a new connection for what it sends next. That is how the
+   // resolver's run() ends, on Corosio.
+   //
+   // Without this, which the resolver on Asio never calls, the connections end on their own once
+   // c-ares closes its sockets or the transport goes, and nobody waits for them.
+   //
+   Task<void> join();
+
 private:
    //
    // The socket functions themselves. c-ares calls the static thunks, which forward here.
@@ -117,6 +132,7 @@ private:
    Executor m_executor;
    tls_options m_options;
    const log_function& m_logger;
+   anyhttp::Scope m_scope; // what the bridges run, see join()
    std::map<ares_socket_t, std::shared_ptr<anyhttp_bridge>> m_bridges;
 };
 

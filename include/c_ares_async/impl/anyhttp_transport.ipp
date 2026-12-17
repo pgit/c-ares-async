@@ -80,7 +80,8 @@ inline void anyhttp_transport::descriptor::wait(wait_type type,
 
 inline anyhttp_transport::anyhttp_transport(Executor executor, tls_options options,
                                             const log_function& logger)
-   : m_executor(std::move(executor)), m_options(std::move(options)), m_logger(logger)
+   : m_executor(std::move(executor)), m_options(std::move(options)), m_logger(logger),
+     m_scope(m_executor)
 {
    //
    // anyhttp opens the key log itself, on every connect, and fails the connect where it can't --
@@ -114,13 +115,21 @@ anyhttp_transport::find_descriptor(ares_socket_t fd) const
    return descriptor(it->second);
 }
 
+inline Task<void> anyhttp_transport::join()
+{
+   for (auto& [fd, bridge] : m_bridges)
+      bridge->stop();
+
+   co_await m_scope.join();
+}
+
 inline std::shared_ptr<anyhttp_bridge> anyhttp_transport::make_bridge(ares_socket_t fd,
                                                                       int domain) const
 {
    if (m_options.https)
-      return std::make_shared<doh_bridge>(m_executor, fd, domain, m_options, m_logger);
+      return std::make_shared<doh_bridge>(m_executor, m_scope, fd, domain, m_options, m_logger);
 
-   return std::make_shared<doq_bridge>(m_executor, fd, domain, m_options, m_logger);
+   return std::make_shared<doq_bridge>(m_executor, m_scope, fd, domain, m_options, m_logger);
 }
 
 inline anyhttp_bridge* anyhttp_transport::find(ares_socket_t fd) const

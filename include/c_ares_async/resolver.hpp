@@ -357,7 +357,10 @@ public:
        @par Cancellation
        It comes back once its stop token is triggered, and fails what is
        still pending with @ref errors::canceled on the way, as there is
-       nothing to complete it otherwise.
+       nothing to complete it otherwise. With DNS over QUIC or HTTPS, it ends
+       the connections, too, and comes back once they are over: the orderly
+       way, which waits for the server as long as anyhttp lets it. The next
+       run makes new ones, as they are needed.
 
        @par Exceptions
        `std::logic_error` where it is running already.
@@ -393,7 +396,9 @@ public:
 
        It is not stopped itself, by the stop token of whoever awaits it: what
        it waits for is the end of what it has stopped, which does not take
-       long. Nothing to wait for where nothing is launched. The resolver may
+       long -- but for the connections of DNS over QUIC or HTTPS, which end
+       the orderly way, see @ref run. Nothing to wait for where nothing is
+       launched. The resolver may
        be launched again afterwards.
 
        @par Exceptions

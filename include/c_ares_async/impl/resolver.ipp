@@ -927,6 +927,16 @@ inline IoTask<> resolver::run()
    ares_cancel(m_channel);
    m_processing = false;
 
+#if C_ARES_ASYNC_ANYHTTP
+   //
+   // And the connections of DoQ and DoH end, as they would keep running anyhttp's coroutines
+   // after this is through. c-ares finds the end of their streams when it runs again, see
+   // anyhttp_transport::join().
+   //
+   if (m_anyhttp)
+      co_await m_anyhttp->join();
+#endif
+
    co_return results<>{errors::canceled};
 }
 

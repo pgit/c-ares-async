@@ -127,6 +127,7 @@ struct fake_dns_server::state : std::enable_shared_from_this<fake_dns_server::st
    bool quic_hold = false;
    std::vector<anyhttp::quic::Stream> quic_held; // the streams that set_quic_hold() keeps waiting
    std::size_t quic_connections = 0;
+   std::size_t quic_connections_over = 0;
    std::vector<unsigned> quic_ids;
 
    static anyhttp::Task<void> serve_https(std::shared_ptr<state> self,
@@ -576,6 +577,11 @@ void fake_dns_server::set_quic_hold(bool hold) { m_state->quic_hold = hold; }
 
 std::size_t fake_dns_server::quic_connections() const { return m_state->quic_connections; }
 
+std::size_t fake_dns_server::quic_connections_over() const
+{
+   return m_state->quic_connections_over;
+}
+
 const std::vector<unsigned>& fake_dns_server::quic_ids() const { return m_state->quic_ids; }
 
 //
@@ -591,7 +597,10 @@ anyhttp::Task<void> fake_dns_server::state::serve_quic(std::shared_ptr<state> se
    {
       auto [ec, stream] = co_await connection.accept_stream();
       if (ec)
+      {
+         ++self->quic_connections_over;
          co_return;
+      }
 
       anyhttp::launch(connection.get_executor(), serve_quic_stream(self, std::move(stream), from));
    }

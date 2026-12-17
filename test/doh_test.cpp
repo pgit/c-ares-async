@@ -568,6 +568,31 @@ TEST_P(DnsOverHttps, LetsGoOfAConnectionBeingMadeWhenDestroyed)
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(100));
 }
 
+#if C_ARES_ASYNC_COROSIO
+//
+// On Corosio, run() ends the session on its way out, which join() waits for. c-ares still has the
+// socket of it, and reads the end of its stream once it runs again.
+//
+TEST_P(DnsOverHttps, ConnectsAgainWhenLaunchedAgain)
+{
+   make_resolver(https({}, false));
+
+   const auto [first_ec, first] = resolve("www.example.test");
+   ASSERT_FALSE(first_ec) << first_ec.message();
+
+   running.reset(); // joins
+   running = std::make_unique<launched<c_ares_async::resolver>>(*this, *resolver);
+
+   //
+   // Another name, as c-ares has the answer for the first one in its cache.
+   //
+   const auto [ec, endpoints] = resolve("mail.example.test");
+   EXPECT_FALSE(ec) << ec.message();
+   EXPECT_THAT(endpoints, ElementsAre(endpoint("192.0.2.2", 443)));
+   EXPECT_EQ(logged_count(log_level::info, "established with"), 2u);
+}
+#endif
+
 //
 // anyhttp writes it, to a file of its own opening -- for TLS over TCP, only where it gets at the
 // TLS library of the stream. Corosio's TLS stream does not let it, see tls_options::keylog_file:

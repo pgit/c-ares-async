@@ -409,6 +409,47 @@ TEST_F(DnsOverQuic, LetsGoOfAConnectionBeingMadeWhenDestroyed)
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(100));
 }
 
+#if C_ARES_ASYNC_COROSIO
+//
+// On Corosio, run() ends the connection on its way out, and join() is through once the connection
+// is over: by then, the server has seen it end.
+//
+TEST_F(DnsOverQuic, EndsTheConnectionWhenJoined)
+{
+   make_resolver(quic({}, false));
+
+   const auto [ec, endpoints] = resolve("www.example.test");
+   ASSERT_FALSE(ec) << ec.message();
+   ASSERT_EQ(server.quic_connections_over(), 0u);
+
+   running.reset(); // joins
+   EXPECT_EQ(server.quic_connections_over(), 1u);
+}
+
+//
+// c-ares still has the socket of the connection that join() has ended, and reads the end of its
+// stream once it runs again.
+//
+TEST_F(DnsOverQuic, ConnectsAgainWhenLaunchedAgain)
+{
+   make_resolver(quic({}, false));
+
+   const auto [first_ec, first] = resolve("www.example.test");
+   ASSERT_FALSE(first_ec) << first_ec.message();
+
+   running.reset(); // joins
+   running = std::make_unique<launched<c_ares_async::resolver>>(*this, *resolver);
+
+   //
+   // Another name, as c-ares has the answer for the first one in its cache.
+   //
+   const auto [ec, endpoints] = resolve("mail.example.test");
+   EXPECT_FALSE(ec) << ec.message();
+   EXPECT_THAT(endpoints, ElementsAre(endpoint("192.0.2.2", 443)));
+   EXPECT_EQ(server.quic_connections(), 2u);
+}
+#endif
+
 //
 // anyhttp writes it, to a file of its own opening.
 //

@@ -104,9 +104,9 @@ inline std::string error_text(std::string_view body, std::size_t limit = error_t
 class doh_bridge final : public anyhttp_bridge
 {
 public:
-   doh_bridge(const Executor& executor, ares_socket_t fd, int domain, const tls_options& options,
-              const log_function& logger)
-      : anyhttp_bridge(executor, fd, domain, options, logger, "DoH")
+   doh_bridge(const Executor& executor, const anyhttp::Scope& scope, ares_socket_t fd, int domain,
+              const tls_options& options, const log_function& logger)
+      : anyhttp_bridge(executor, scope, fd, domain, options, logger, "DoH")
    {
    }
 
@@ -120,7 +120,7 @@ private:
       bool again = false;
    };
 
-   void connect() override { anyhttp::launch(executor(), run(self<doh_bridge>())); }
+   void connect() override { launch(run(self<doh_bridge>())); }
 
    //
    // The queries wait here, for the session and for the requests the server allows at a time. The
@@ -136,14 +136,15 @@ private:
    // The queries that have not gone out are dropped, and send() comes back. The session ends the
    // orderly way, with a GOAWAY and a "close_notify", which fails the requests that are still out:
    // that takes a coroutine, which keeps the bridge until it is through, as long as that takes --
-   // two seconds at most for each of the waits it has, see anyhttp's Session::shutdown().
+   // two seconds at most for each of the waits it has, see anyhttp's Session::shutdown() -- and
+   // then until the session is over.
    //
    void on_stop() override
    {
       m_queue.clear();
       m_wake.set();
       if (m_session)
-         anyhttp::launch(executor(), shutdown(self<doh_bridge>()));
+         launch(shutdown(self<doh_bridge>()));
    }
 
    //
@@ -241,7 +242,10 @@ private:
 
       auto [ec, session] = std::get<0>(std::move(connected));
       if (self->is_stopped())
-         co_return; // which cuts the session, if there is one
+      {
+         co_await session.join(); // which cuts the session, if there is one
+         co_return;
+      }
 
       if (ec)
       {
@@ -314,7 +318,7 @@ private:
          auto query = std::move(self->m_queue.front());
          self->m_queue.pop_front();
          ++self->m_in_flight;
-         anyhttp::launch(self->executor(), exchange(self, std::move(request), std::move(query)));
+         self->launch(exchange(self, std::move(request), std::move(query)));
       }
    }
 
@@ -468,6 +472,7 @@ private:
    {
       co_await anyhttp::yield_now(); // see anyhttp_bridge
       std::ignore = co_await self->m_session.shutdown();
+      co_await self->m_session.join();
    }
 
    boost::urls::url m_url; // where the queries go
