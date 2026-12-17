@@ -189,10 +189,12 @@ endif()
 
 #
 # anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: for now at the tip of
-# its branch join-background-work, not merged yet, which has Server, Session and quic::Connection
-# join what they run in the background (https://github.com/pgit/anyhttp/issues/73), on the Capy and
-# Corosio pinned above. Before that, the merge of https://github.com/pgit/anyhttp/pull/67 moved its
-# Capy and Corosio to the pins of 2026-12-04.
+# its branch tls-teardown-truncated (https://github.com/pgit/anyhttp/pull/75), not merged yet, where
+# an HTTP/1.1 connection whose peer answers the close_notify with a FIN alone ends without a warning.
+# It is on top of join-background-work, not merged either, which has Server, Session and
+# quic::Connection join what they run in the background (https://github.com/pgit/anyhttp/issues/73),
+# on the Capy and Corosio pinned above. Before that, the merge of
+# https://github.com/pgit/anyhttp/pull/67 moved its Capy and Corosio to the pins of 2026-12-04.
 # https://github.com/pgit/anyhttp/pull/66 before that has a submit() over HTTP/3 wait for the server
 # to allow another stream where nothing of the session is held any more -- DNS over HTTPS on HTTP/3
 # at the server's limit. https://github.com/pgit/anyhttp/pull/62 before that has server::Config say
@@ -236,7 +238,7 @@ if (C_ARES_ASYNC_ANYHTTP)
         FetchContent_Declare(
             anyhttp
             GIT_REPOSITORY https://github.com/pgit/anyhttp.git
-            GIT_TAG 35052c4ed145f624040a7d430a3a87efc09103c6
+            GIT_TAG 1487c9c6e388db13f7f77358e1187a879aefd7df
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
         c_ares_async_skip_compile_commands("${anyhttp_SOURCE_DIR}")
