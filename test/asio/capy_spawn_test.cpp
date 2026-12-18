@@ -29,6 +29,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 
 namespace asio = boost::asio;
@@ -118,6 +119,22 @@ TEST_F(CapySpawn, TakesAnyOtherToken)
    };
    ASSERT_TRUE(run_until([&] { return ready(future) && ready(done); }));
    EXPECT_EQ(future.get(), 42);
+}
+
+TEST_F(CapySpawn, CompletesAFutureOnTheThreadOfTheContext)
+{
+   //
+   // use_future has an executor of its own, which is not to have the handler run on a thread of
+   // Asio's: whoever runs the context until the future is ready would not hear of it.
+   //
+   auto future = capy_spawn(context.get_executor())(
+      yields(1),
+      asio::use_future([](std::exception_ptr, int) { return std::this_thread::get_id(); }));
+
+   ASSERT_TRUE(run_until(
+      [&] { return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready; },
+      std::chrono::seconds(2)));
+   EXPECT_EQ(future.get(), std::this_thread::get_id());
 }
 
 TEST_F(CapySpawn, StartsADeferredOperationOnlyWhenAskedTo)

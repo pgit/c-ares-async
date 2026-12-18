@@ -60,6 +60,11 @@ using capy_spawn_signature_t = typename capy_spawn_signature<capy_spawn_result_t
 // handler of the completion token. That is posted, as run_async() calls this from inside the task's
 // own frames, where an exception of the handler's would end the program.
 //
+// It is posted to the executor of the task, and from there passed on to the one it is associated
+// with, if it has one, which is what post() does with a handler. Posted to that one right away, a
+// handler of use_future would complete on a thread of Asio's own: it is associated with an
+// executor that runs it where it is, and on a thread pool where it may not do that.
+//
 template <typename Handler, typename T>
 class capy_spawn_handler
 {
@@ -67,7 +72,7 @@ class capy_spawn_handler
 
 public:
    capy_spawn_handler(Handler handler, const boost::asio::any_io_executor& executor)
-      : m_handler(std::move(handler)),
+      : m_handler(std::move(handler)), m_executor(executor),
         m_work(boost::asio::get_associated_executor(m_handler, executor))
    {
    }
@@ -76,7 +81,8 @@ public:
    // run_async() insists on noexcept, which the binders of Asio do not declare.
    //
    capy_spawn_handler(capy_spawn_handler&& other) noexcept
-      : m_handler(std::move(other.m_handler)), m_work(std::move(other.m_work))
+      : m_handler(std::move(other.m_handler)), m_executor(std::move(other.m_executor)),
+        m_work(std::move(other.m_work))
    {
    }
 
@@ -105,12 +111,12 @@ private:
    template <typename... Args>
    void complete(Args... args)
    {
-      boost::asio::post(m_work.get_executor(),
-                        boost::asio::append(std::move(m_handler), std::move(args)...));
+      boost::asio::post(m_executor, boost::asio::append(std::move(m_handler), std::move(args)...));
       m_work.reset();
    }
 
    Handler m_handler;
+   boost::asio::any_io_executor m_executor;
    boost::asio::executor_work_guard<executor_type> m_work;
 };
 
