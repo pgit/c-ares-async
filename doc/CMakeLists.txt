@@ -2,7 +2,7 @@
 # The code that the programmer's guide shows is part of every build, as that is what keeps it true.
 #
 add_library(c_ares_async_doc_snippets OBJECT snippets.cpp)
-target_link_libraries(c_ares_async_doc_snippets PRIVATE ${c_ares_async_target})
+target_link_libraries(c_ares_async_doc_snippets PRIVATE c_ares_async::asio)
 
 #
 # The 'docs' target: the guide and the reference, as HTML. Sphinx makes the pages, and Breathe gets
@@ -11,8 +11,8 @@ target_link_libraries(c_ares_async_doc_snippets PRIVATE ${c_ares_async_target})
 #
 #    cmake --build build --target docs
 #
-# Doxygen does not compile the headers, so unlike the snippets the documentation depends on neither
-# the runtime of the build nor on what that runtime needs. See Doxyfile.in.
+# Doxygen does not compile the headers, so unlike the snippets the documentation does not depend on
+# what they need. See Doxyfile.in.
 #
 find_program(DOXYGEN_EXECUTABLE doxygen DOC "Doxygen, which reads the comments in the headers")
 find_package(Python3 COMPONENTS Interpreter)

@@ -3,9 +3,11 @@
 
 #pragma once
 
-#include <c_ares_async/runtime.hpp>
+#include <c_ares_async/types.hpp>
 
-namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
+#include <ares.h> // for the status codes
+
+namespace c_ares_async
 {
 
 /** The error category of the c-ares status codes.
@@ -14,17 +16,14 @@ namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
     `<ares.h>`, and this is the category they travel in as an
     @ref error_code. The messages are those of `ares_strerror()`.
 
-    It is one category wherever it is used, shared libraries included,
-    although the headers define it: on Asio it has an id, which
-    Boost.System compares categories by, and the function is visible
-    outside of the library it is compiled into, so that the dynamic linker
-    makes one of its copies.
+    It is one category wherever it is used, also where the library is linked
+    into a program and into the shared libraries it uses.
 
     @return The one object of the category, whose name is "c-ares".
 
     @see make_ares_error
  */
-[[gnu::visibility("default")]] inline const error_category& ares_category() noexcept;
+const error_category& ares_category() noexcept;
 
 /** Makes an error code out of a c-ares status code.
 
@@ -42,8 +41,6 @@ namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
 
     @return `status` as an error code in @ref ares_category.
  */
-inline error_code make_ares_error(int status) noexcept;
+error_code make_ares_error(int status) noexcept;
 
-} // namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
-
-#include <c_ares_async/impl/error.ipp>
+} // namespace c_ares_async

@@ -4,7 +4,7 @@
 //
 // The operations as Corosio asynchronous operations: what a lookup yields, how a stop token
 // cancels it, and what becomes of one whose resolver goes away. The counterpart of
-// asio/async_test.cpp, which does the same for completion tokens and cancellation slots.
+// asio/capy_spawn_test.cpp, which does the same for completion tokens and cancellation slots.
 //
 #include "../resolver_fixture.hpp"
 
@@ -141,7 +141,7 @@ TEST_F(Stop, GivesUpWhenCorosioTimesTheLookupOut)
 
    //
    // What a lookup yields is capy::results, so corosio::timeout() takes it as it is -- this is
-   // what cancel_after() is on the other runtime. The code is Corosio's own: the deadline
+   // what cancel_after() is on Asio. The code is Corosio's own: the deadline
    // cancels the lookup and reports the timeout in its place.
    //
    std::optional<lookup_result> result;
@@ -189,10 +189,7 @@ TEST_F(Launched, CanBeLaunchedAgainOnceJoined)
    EXPECT_THAT(endpoints, ElementsAre(endpoint("192.0.2.1", 443)));
 }
 
-TEST_F(Launched, IsLaunchedOnceAtATime)
-{
-   EXPECT_THROW(resolver.launch(), std::logic_error);
-}
+TEST_F(Launched, IsLaunchedOnceAtATime) { EXPECT_THROW(resolver.launch(), std::logic_error); }
 
 TEST_F(Launched, HasNoSecondRunNextToIt)
 {
@@ -228,8 +225,9 @@ TEST(LaunchedDeathTest, EndsTheProgramWhereTheResolverGoesWithoutBeingJoined)
       {
          boost::corosio::io_context context;
          c_ares_async::resolver resolver{c_ares_async::Executor(context.get_executor())};
-         resolver.set_logger(
-            [](c_ares_async::log_level, std::string_view message) { std::cerr << message << '\n'; });
+         resolver.set_logger([](c_ares_async::log_level, std::string_view message) {
+            std::cerr << message << '\n';
+         });
          resolver.launch();
       },
       "destroyed while launched: join\\(\\) it first");

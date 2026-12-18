@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 //
-// What resolver::resolve_https() comes back with. It is the same on either runtime, so it is in
-// the namespace itself rather than in the inline one of a runtime.
+// What resolver::resolve_https() comes back with.
 //
 #pragma once
 

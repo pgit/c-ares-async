@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 //
-// How a resolver uses DNS over TLS, QUIC or HTTPS. It is the same on either runtime, so it is in
-// the namespace itself rather than in the inline one of a runtime.
+// How a resolver uses DNS over TLS, QUIC or HTTPS.
 //
 #pragma once
 
@@ -39,9 +38,9 @@ struct tls_options
        DNS over QUIC, on UDP port 853, with the same @ref hostname and
        @ref verify.
 
-       Only where the library is built with it, with anyhttp's QUIC: the
-       target `c_ares_async::anyhttp`, which defines `C_ARES_ASYNC_ANYHTTP`.
-       Without that, a resolver asked for it cannot be made.
+       Only where the library is built with `C_ARES_ASYNC_ANYHTTP`, for
+       anyhttp's QUIC, and on Corosio's event loop. Anywhere else, a resolver
+       asked for it cannot be made.
     */
    bool quic = false;
 
@@ -50,8 +49,8 @@ struct tls_options
        443, with the same @ref hostname and @ref verify. HTTP/2, or HTTP/1.1
        where that is all the server speaks -- or what @ref http says.
 
-       Only where the library is built with it, with anyhttp's HTTP client,
-       as for @ref quic. It is the one or the other: a resolver asked for
+       Only with `C_ARES_ASYNC_ANYHTTP`, for anyhttp's HTTP client, and on
+       Corosio's event loop, as for @ref quic. It is the one or the other: a resolver asked for
        both cannot be made.
     */
    bool https = false;
@@ -133,11 +132,11 @@ struct tls_options
        library does not look at `SSLKEYLOGFILE` itself, that is for the
        program to do.
 
-       DNS over TLS, DNS over QUIC and DNS over HTTPS over HTTP/3 are logged
-       on either runtime. DNS over HTTPS over HTTP/2 or HTTP/1.1 is logged on
-       Asio only: on Corosio, anyhttp's HTTP client goes over Corosio's TLS
-       stream, which does not let anyhttp at its TLS library, and anyhttp
-       warns of that, on every connection, in its own log.
+       DNS over TLS, DNS over QUIC and DNS over HTTPS over HTTP/3 are logged.
+       DNS over HTTPS over HTTP/2 or HTTP/1.1 is not: anyhttp's HTTP client
+       goes over Corosio's TLS stream, which does not let anyhttp at its TLS
+       library, and anyhttp warns of that, on every connection, in its own
+       log.
     */
    std::string keylog_file;
 };

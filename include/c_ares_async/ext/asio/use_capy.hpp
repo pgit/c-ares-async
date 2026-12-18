@@ -12,7 +12,7 @@
 //
 #pragma once
 
-#include <c_ares_async/runtime.hpp>
+#include <c_ares_async/types.hpp>
 
 #include <boost/asio/async_result.hpp>
 #include <boost/asio/bind_cancellation_slot.hpp>
@@ -30,7 +30,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME::detail
+namespace c_ares_async::detail
 {
 
 //
@@ -89,7 +89,8 @@ public:
       //
       auto handler = [this, executor = env->executor,
                       chain = env->park(h)](boost::system::error_code ec, Ts... values) mutable {
-         m_result = {ec == boost::asio::error::operation_aborted ? errors::canceled : error_code(ec),
+         m_result = {ec == boost::asio::error::operation_aborted ? errors::canceled
+                                                                 : error_code(ec),
                      std::move(values)...};
          executor.post(std::move(chain));
       };
@@ -124,10 +125,10 @@ struct use_capy_t
 
 inline constexpr use_capy_t use_capy;
 
-} // namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME::detail
+} // namespace c_ares_async::detail
 
 template <typename... Ts>
-class boost::asio::async_result<c_ares_async::C_ARES_ASYNC_RUNTIME::detail::use_capy_t,
+class boost::asio::async_result<c_ares_async::detail::use_capy_t,
                                 void(boost::system::error_code, Ts...)>
 {
 public:

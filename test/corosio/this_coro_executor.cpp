@@ -23,6 +23,7 @@
 #include <boost/corosio/io_context.hpp>
 
 #include <chrono>
+#include <functional>
 #include <iostream>
 #include <memory_resource>
 #include <stop_token>

@@ -115,7 +115,7 @@ struct fake_dns_server::state : std::enable_shared_from_this<fake_dns_server::st
 
 #if C_ARES_ASYNC_ANYHTTP
    //
-   // On anyhttp's runtime, which is not Asio's in a COROSIO build.
+   // On Corosio, where the rest of the server is on Asio.
    //
    static anyhttp::Task<void> serve_quic(std::shared_ptr<state> self,
                                          anyhttp::quic::Connection connection);

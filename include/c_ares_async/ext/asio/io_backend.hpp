@@ -18,7 +18,7 @@
 #include <memory>
 #include <utility>
 
-namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
+namespace c_ares_async
 {
 
 namespace detail
@@ -103,10 +103,12 @@ private:
 
     @param executor What everything runs on. A strand, where more than one
     thread runs its context.
+
+    @return The backend.
  */
 inline std::unique_ptr<io_backend> make_asio_backend(boost::asio::any_io_executor executor)
 {
    return std::make_unique<detail::asio_backend>(std::move(executor));
 }
 
-} // namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
+} // namespace c_ares_async

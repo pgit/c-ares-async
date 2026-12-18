@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: BSL-1.0
 
 //
-// capy_spawn(), which runs a Capy task as an operation of Asio's: co_spawn(), for a Capy task. After
-// nativepg's capy_spawn.hpp, https://github.com/anarthal/nativepg/pull/157, with the same interface.
+// capy_spawn(), which runs a Capy task as an operation of Asio's: co_spawn(), for a Capy task.
+// After nativepg's capy_spawn.hpp, https://github.com/anarthal/nativepg/pull/157, with the same
+// interface.
 //
 #pragma once
 
@@ -30,7 +31,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
+namespace c_ares_async
 {
 
 namespace detail
@@ -62,8 +63,7 @@ using capy_spawn_signature_t = typename capy_spawn_signature<capy_spawn_result_t
 template <typename Handler, typename T>
 class capy_spawn_handler
 {
-   using executor_type =
-      boost::asio::associated_executor_t<Handler, boost::asio::any_io_executor>;
+   using executor_type = boost::asio::associated_executor_t<Handler, boost::asio::any_io_executor>;
 
 public:
    capy_spawn_handler(Handler handler, const boost::asio::any_io_executor& executor)
@@ -147,8 +147,7 @@ public:
 
       capy_spawn_handler<Handler, capy_spawn_result_t<Task>> done(std::move(handler),
                                                                   m_executor.inner());
-      boost::capy::run_async(m_executor, std::move(token), std::move(done))(
-         std::move(task));
+      boost::capy::run_async(m_executor, std::move(token), std::move(done))(std::move(task));
    }
 
 private:
@@ -217,10 +216,13 @@ private:
 
     @param executor What the task runs on, and the handler as well where it has
     no executor of its own.
+
+    @return What to call with the task, and with the completion token, which is
+    `boost::asio::deferred` if there is none.
  */
 inline detail::capy_spawn_launcher capy_spawn(boost::asio::any_io_executor executor)
 {
    return detail::capy_spawn_launcher(asio_executor(std::move(executor)));
 }
 
-} // namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
+} // namespace c_ares_async

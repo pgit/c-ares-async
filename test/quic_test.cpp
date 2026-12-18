@@ -3,7 +3,7 @@
 
 //
 // DNS over QUIC (RFC 9250), against anyhttp's server with a certificate made up for the occasion.
-// Only built where the tests are on c_ares_async::anyhttp, on either runtime.
+// Only built where the library has it, with C_ARES_ASYNC_ANYHTTP.
 //
 #include "keylog.hpp"
 #include "resolver_fixture.hpp"
@@ -58,8 +58,7 @@ protected:
    void SetUp() override
    {
       //
-      // On the resolver's executor, which is anyhttp's runtime: the server's own is Asio's on
-      // Corosio as well, and the same context on Asio.
+      // On the resolver's executor, as anyhttp is on Corosio: the server's own is Asio's.
       //
       server.use_quic(executor(), certificate, idle_timeout(), max_streams());
       server.add_address("www.example.test", "192.0.2.1");
@@ -73,7 +72,7 @@ protected:
       // The resolver, the server, and then whatever they leave on the context, until there is
       // nothing left: QUIC connections that are closing, mostly. Destroyed with that pending, the
       // context would not free what anyhttp holds on to until it is through. That is the
-      // resolver's context, on either runtime, which is where anyhttp's side of the server is.
+      // resolver's context, which is where anyhttp's side of the server is.
       //
       destroy_resolver();
       server.shutdown();
@@ -409,9 +408,8 @@ TEST_F(DnsOverQuic, LetsGoOfAConnectionBeingMadeWhenDestroyed)
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(100));
 }
 
-#if C_ARES_ASYNC_COROSIO
 //
-// On Corosio, run() ends the connection on its way out, and join() is through once the connection
+// run() ends the connection on its way out, and join() is through once the connection
 // is over: by then, the server has seen it end.
 //
 TEST_F(DnsOverQuic, EndsTheConnectionWhenJoined)
@@ -448,7 +446,6 @@ TEST_F(DnsOverQuic, ConnectsAgainWhenLaunchedAgain)
    EXPECT_THAT(endpoints, ElementsAre(endpoint("192.0.2.2", 443)));
    EXPECT_EQ(server.quic_connections(), 2u);
 }
-#endif
 
 //
 // anyhttp writes it, to a file of its own opening.

@@ -6,8 +6,7 @@
 // at. It speaks UDP, TCP and, once it has a certificate, DNS over TLS -- all on one port, as
 // c-ares has a single port for a server whichever way it asks. Where the tests are built with
 // anyhttp, it speaks DNS over QUIC and DNS over HTTPS as well, with anyhttp's server, each on a
-// port of its own -- and on the runtime anyhttp is built for, which is the one of the tests, where
-// the rest is on Asio.
+// port of its own -- and on Corosio, which is what anyhttp is built for, where the rest is on Asio.
 //
 // The messages are taken apart and put together by c-ares' own record functions, so the tests do
 // not come with a second implementation of the wire format to keep right.
@@ -118,9 +117,8 @@ public:
    //
    // Starts serving DNS over QUIC on a port of its own, the server presenting 'certificate',
    // dropping a connection that has been quiet for 'idle_timeout', and allowing a client
-   // 'max_streams' streams at once. It runs on 'executor', which is anyhttp's runtime's: the one
-   // the server was made with on Asio, and the resolver's loop on Corosio, which the tests step
-   // from the same thread as the server's.
+   // 'max_streams' streams at once. It runs on 'executor', which is one of Corosio's: that of the
+   // resolver's loop, which the tests step from the same thread as the server's.
    //
    void use_quic(const anyhttp::Executor& executor, const test_certificate& certificate,
                  std::chrono::nanoseconds idle_timeout = std::chrono::seconds(30),

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: BSL-1.0
 
 //
-// The headers define the category of the c-ares status codes, so every shared library that uses
-// them has a copy of its object -- and a code that comes out of one of them has to compare equal
-// to the same code made anywhere else all the same.
+// The library is linked into this program, and into a shared library that the program uses as well,
+// so there are two copies of the category of the c-ares status codes -- and a code that comes out
+// of the one has to compare equal to the same code made by the other all the same.
 //
 #include "shared_library.hpp"
 

@@ -18,7 +18,7 @@
 // would see it if anything did.
 //
 #include <c_ares_async.hpp>
-#include <c_ares_async/corosio/formatter.hpp>
+#include <c_ares_async/formatter.hpp>
 
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/when_any.hpp>
@@ -51,17 +51,7 @@ static c_ares_async::Task<void> lookup(std::string host)
       co_return {};
    };
 
-   co_await capy::when_any(resolver.run(), [&]() -> c_ares_async::IoTask<> {
-      const auto [ec, endpoints] = co_await resolver.resolve(host, "443");
-
-      if (ec)
-         std::cerr << host << ": " << ec.message() << '\n';
-
-      for (const auto& endpoint : endpoints)
-         std::cout << std::format("{}: {}\n", host, endpoint);
-
-      co_return {};
-   }());
+   co_await capy::when_any(resolver.run(), work());
 }
 
 int main(int argc, char* argv[])

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 //
-// Resolvers on contexts that more than one thread runs, on either runtime. A resolver is an I/O
+// Resolvers on contexts that more than one thread runs, on either event loop. A resolver is an I/O
 // object like any other: it is for one thread at a time, which a strand sees to where its context
 // runs on several, and any number of them may be busy at the same time, on whichever threads.
 //
@@ -24,20 +24,11 @@
 #include <boost/asio/use_future.hpp>
 #endif
 
-#if C_ARES_ASYNC_COROSIO
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/ex/strand.hpp>
 #include <boost/capy/when_any.hpp>
 #include <boost/corosio/io_context.hpp>
 #include <boost/corosio/ip_address.hpp>
-
-#include <system_error>
-#else
-#include <boost/asio/co_spawn.hpp>
-#include <boost/asio/ip/address.hpp>
-#include <boost/asio/strand.hpp>
-#include <boost/asio/use_future.hpp>
-#endif
 
 #include <boost/asio/io_context.hpp>
 
@@ -52,6 +43,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -64,10 +56,9 @@ namespace
 
 // --------------------------------------------------------------------------------------------------
 //
-// What the two runtimes spell differently: the context, a strand of it, starting a coroutine on an
-// executor with its result to come back as a future, what a resolver on an executor is made with,
-// and an endpoint to compare with. With C_ARES_ASYNC_TEST_ASIO_BACKEND=1, the first four are Asio's
-// and the rest is as on Corosio, see corosio/event_loop_fixture.hpp.
+// What the two event loops spell differently: the context, a strand of it, starting a coroutine on
+// an executor with its result to come back as a future, and what a resolver on an executor is made
+// with. See event_loop_fixture.hpp for C_ARES_ASYNC_TEST_ASIO_BACKEND.
 //
 #if C_ARES_ASYNC_TEST_ASIO_BACKEND
 
@@ -87,7 +78,7 @@ auto event_loop(const Executor& executor)
    return c_ares_async::make_asio_backend(executor);
 }
 
-#elif C_ARES_ASYNC_COROSIO
+#else
 
 using Context = boost::corosio::io_context;
 
@@ -114,8 +105,6 @@ Executor event_loop(const Executor& executor)
 
 #endif
 
-#if C_ARES_ASYNC_COROSIO
-
 c_ares_async::TcpEndpoint endpoint(std::string_view address, unsigned short port)
 {
    auto [ec, parsed] = boost::corosio::make_ip_address(address);
@@ -124,31 +113,6 @@ c_ares_async::TcpEndpoint endpoint(std::string_view address, unsigned short port
 
    return {parsed, port};
 }
-
-#else
-
-using Context = boost::asio::io_context;
-
-auto make_strand(Context& context) { return boost::asio::make_strand(context); }
-
-template <typename Executor, typename T>
-std::future<T> spawn(const Executor& executor, Task<T> task)
-{
-   return boost::asio::co_spawn(executor, std::move(task), boost::asio::use_future);
-}
-
-template <typename Executor>
-Executor event_loop(const Executor& executor)
-{
-   return executor;
-}
-
-c_ares_async::TcpEndpoint endpoint(std::string_view address, unsigned short port)
-{
-   return {boost::asio::ip::make_address(address), port};
-}
-
-#endif
 
 // --------------------------------------------------------------------------------------------------
 
@@ -199,12 +163,10 @@ Task<tally> look_up(c_ares_async::resolver& resolver, Executor executor, int fir
 }
 
 //
-// What a resolver needs running while it is used, which on Corosio is its run(): next to the
-// lookups under when_any, which stops it once they are through, or launched on its own and joined
-// before the resolver goes. On Asio a resolver runs as it is, and each of these is nothing.
+// What a resolver needs running while it is used, which is its run(): next to the lookups under
+// when_any, which stops it once they are through. The other way is to launch it on its own, and to
+// join it before the resolver goes.
 //
-#if C_ARES_ASYNC_COROSIO
-
 Task<tally> next_to_run(c_ares_async::resolver& resolver, Task<tally> lookups)
 {
    auto winner = co_await boost::capy::when_any(
@@ -218,23 +180,6 @@ Task<tally> next_to_run(c_ares_async::resolver& resolver, Task<tally> lookups)
 
    co_return std::get<2>(winner);
 }
-
-void launch(c_ares_async::resolver& resolver) { resolver.launch(); }
-
-Task<void> join(c_ares_async::resolver& resolver) { co_await resolver.join(); }
-
-#else
-
-Task<tally> next_to_run(c_ares_async::resolver&, Task<tally> lookups)
-{
-   co_return co_await std::move(lookups);
-}
-
-void launch(c_ares_async::resolver&) {}
-
-Task<void> join(c_ares_async::resolver&) { co_return; }
-
-#endif
 
 //
 // Runs 'context' on 'threads' threads until it runs out of work, which is once every coroutine
@@ -380,7 +325,7 @@ TEST_P(Threads, ShareOneResolverThroughAStrand)
    auto resolver = std::make_unique<c_ares_async::resolver>(event_loop(strand), tls);
    ASSERT_FALSE(resolver->set_servers(servers));
    resolver->set_logger(logger(strand));
-   launch(*resolver);
+   resolver->launch();
 
    constexpr int workers = 8;
    int running = workers; // only ever touched in the strand
@@ -389,7 +334,7 @@ TEST_P(Threads, ShareOneResolverThroughAStrand)
       const auto result = co_await look_up(*resolver, strand, first, count);
       if (--running == 0)
       {
-         co_await join(*resolver);
+         co_await resolver->join();
          resolver.reset();
       }
 

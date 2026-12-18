@@ -21,7 +21,7 @@ endif()
 project(
     c_ares_async
     VERSION ${c_ares_async_version}
-    DESCRIPTION "c-ares name resolution as asynchronous operations, on Asio or Corosio"
+    DESCRIPTION "c-ares name resolution in coroutines, on Corosio or Asio"
     HOMEPAGE_URL "https://github.com/pgit/c-ares-async"
     LANGUAGES CXX)
 
@@ -42,18 +42,6 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 # Nothing in here sets a compiler, a standard library or warning flags: that is up to the one who
 # builds, and CMakePresets.json has what this repository is developed with.
 #
-
-#
-# The library is headers, and serves both runtimes: c_ares_async::asio and c_ares_async::corosio
-# are there wherever their runtime is. What C_ARES_ASYNC_API chooses is the runtime that the
-# tests, the examples and the code of the guide are built on, one per build tree: ASIO
-# (completion tokens, on Asio) or COROSIO (coroutines only, on Corosio), and which of the two
-# this build makes sure is there. A COROSIO build fetches Capy and Corosio, unless whoever brought
-# this in has done so already. See doc/corosio.rst.
-#
-set(C_ARES_ASYNC_API "ASIO"
-    CACHE STRING "I/O runtime to build the tests and examples on: ASIO or COROSIO")
-set_property(CACHE C_ARES_ASYNC_API PROPERTY STRINGS ASIO COROSIO)
 
 if (PROJECT_IS_TOP_LEVEL AND (NOT DEFINED BUILD_TESTING OR BUILD_TESTING))
     set(c_ares_async_tests_default ON)
@@ -79,17 +67,17 @@ set_property(CACHE C_ARES_ASYNC_TLS PROPERTY STRINGS OpenSSL AWS-LC)
 #
 # c-ares has no DNS over QUIC or DNS over HTTPS either -- see detail/anyhttp_transport.hpp. Those
 # take a QUIC stack and an HTTP client, which are anyhttp's: it is fetched and built as part of this
-# build, on the runtime and TLS library chosen here, and is what c_ares_async::anyhttp adds to the
-# target of that runtime. On Corosio, anyhttp takes OpenSSL only.
+# build, for Corosio, and is part of the library then, which nobody sees from the outside. It takes
+# OpenSSL only, and they are there on Corosio's event loop only, not on Asio's.
 #
 option(C_ARES_ASYNC_ANYHTTP
-       "Add DNS over QUIC (RFC 9250) and DNS over HTTPS (RFC 8484), with anyhttp: c_ares_async::anyhttp"
+       "Build DNS over QUIC (RFC 9250) and DNS over HTTPS (RFC 8484) in, with anyhttp"
        OFF)
 
 #
 # Leaves the targets a fetched dependency has made, in its directory and below, out of
 # compile_commands.json. clangd would index their sources along with this project's, and would give
-# a header of this project the flags of one of theirs with a similar name: impl/resolver.ipp got
+# a header of this project the flags of one of theirs with a similar name: resolver.hpp got
 # those of Corosio's resolver.cpp, without this project's include directory. It is the property of
 # each target, as the variable CMAKE_EXPORT_COMPILE_COMMANDS is no help: anyhttp sets it itself.
 #
@@ -116,53 +104,51 @@ set(C_ARES_ASYNC_OPENSSL_VERSION 3.2) # SSL_get0_group_name() was added in 3.2
 find_package(Threads REQUIRED)
 find_package(c-ares ${C_ARES_ASYNC_CARES_VERSION} CONFIG REQUIRED)
 
-if (C_ARES_ASYNC_API STREQUAL "ASIO")
-    find_package(Boost ${C_ARES_ASYNC_BOOST_VERSION} REQUIRED)
-elseif (C_ARES_ASYNC_API STREQUAL "COROSIO")
-    #
-    # Asio is not what this build is about, but c_ares_async::asio is there wherever Boost is.
-    #
-    find_package(Boost ${C_ARES_ASYNC_BOOST_VERSION} QUIET)
+#
+# Pinned: both are pre-release and change their API on 'develop' without notice, so moving a pin is
+# a commit of its own. They are built as part of this build, from their sources, unless whoever
+# brought this in has done so already, and are not installed along with the library -- a consumer of
+# the installed package brings its own, see cmake/c_ares_async-config.cmake.in.
+#
+# The pins are anyhttp's, at the commit pinned below: with C_ARES_ASYNC_ANYHTTP, anyhttp is built on
+# these two, as they are declared first, and its own declarations of them are not used.
+#
+set(C_ARES_ASYNC_CAPY_COMMIT 41298876bbe8f520ede7f9f7170ff239a92d8b72)
+set(C_ARES_ASYNC_COROSIO_COMMIT c54007a0e6f075d73bdd65772ffe2b9aba614ff4)
+
+if (NOT TARGET Boost::corosio OR NOT TARGET Boost::capy)
+    include(FetchContent)
+    foreach (option TESTS EXAMPLES BENCH)
+        set(BOOST_CAPY_BUILD_${option} OFF CACHE BOOL "" FORCE)
+        set(BOOST_COROSIO_BUILD_${option} OFF CACHE BOOL "" FORCE)
+    endforeach()
+    FetchContent_Declare(
+        capy
+        GIT_REPOSITORY https://github.com/cppalliance/capy.git
+        GIT_TAG ${C_ARES_ASYNC_CAPY_COMMIT}
+        EXCLUDE_FROM_ALL)
+    FetchContent_Declare(
+        corosio
+        GIT_REPOSITORY https://github.com/cppalliance/corosio.git
+        GIT_TAG ${C_ARES_ASYNC_COROSIO_COMMIT}
+        EXCLUDE_FROM_ALL)
+    FetchContent_MakeAvailable(capy corosio)
+    c_ares_async_skip_compile_commands("${capy_SOURCE_DIR}")
+    c_ares_async_skip_compile_commands("${corosio_SOURCE_DIR}")
 
     #
-    # Pinned: both are pre-release and change their API on 'develop' without notice, so moving a
-    # pin is a commit of its own. They are built as part of this build, from their sources, and
-    # are not installed along with the headers -- a consumer of the installed package that uses
-    # Corosio brings its own.
+    # The library may well be linked into a shared library -- the tests make one -- and Capy and
+    # Corosio go in there with it, so they have to be position-independent code, which a static
+    # library is not by default.
     #
-    # The pins are anyhttp's, at the commit pinned below: with C_ARES_ASYNC_ANYHTTP, anyhttp is
-    # built on these two, as they are declared first, and its own declarations of them are not used.
-    #
-    if (NOT TARGET Boost::corosio OR NOT TARGET Boost::capy)
-        include(FetchContent)
-        foreach (option TESTS EXAMPLES BENCH)
-            set(BOOST_CAPY_BUILD_${option} OFF CACHE BOOL "" FORCE)
-            set(BOOST_COROSIO_BUILD_${option} OFF CACHE BOOL "" FORCE)
-        endforeach()
-        FetchContent_Declare(
-            capy
-            GIT_REPOSITORY https://github.com/cppalliance/capy.git
-            GIT_TAG 41298876bbe8f520ede7f9f7170ff239a92d8b72
-            EXCLUDE_FROM_ALL)
-        FetchContent_Declare(
-            corosio
-            GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-            GIT_TAG c54007a0e6f075d73bdd65772ffe2b9aba614ff4
-            EXCLUDE_FROM_ALL)
-        FetchContent_MakeAvailable(capy corosio)
-        c_ares_async_skip_compile_commands("${capy_SOURCE_DIR}")
-        c_ares_async_skip_compile_commands("${corosio_SOURCE_DIR}")
-
-        #
-        # The headers may well be compiled into a shared library -- the tests make one -- and
-        # Capy and Corosio go in there with them, so they have to be position-independent code,
-        # which a static library is not by default.
-        #
-        set_target_properties(boost_capy boost_corosio PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    endif()
-else()
-    message(FATAL_ERROR "C_ARES_ASYNC_API is '${C_ARES_ASYNC_API}', expected ASIO or COROSIO")
+    set_target_properties(boost_capy boost_corosio PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
+
+#
+# Asio is what the bridge is for, c_ares_async::asio, which is there wherever Boost is. The library
+# itself does without.
+#
+find_package(Boost ${C_ARES_ASYNC_BOOST_VERSION} QUIET)
 
 #
 # https://github.com/c-ares/c-ares/security/advisories/GHSA-6wfj-rwm7-3542 is a use-after-free in
@@ -213,28 +199,24 @@ endif()
 # before. As a subproject it is the library and nothing else -- no tests, no programs, no install
 # rules.
 #
-# anyhttp is built for one runtime, and that is the one of this build. Where whoever brought this
-# in has made anyhttp::anyhttp already, it is theirs, and detail/anyhttp_transport.hpp checks that it
-# is built for the runtime of the translation unit.
+# anyhttp is built for one runtime, which has to be Corosio. Where whoever brought this in has made
+# anyhttp::anyhttp already, it is theirs, and src/anyhttp_transport.hpp checks that as well.
 #
 if (C_ARES_ASYNC_ANYHTTP)
     #
-    # Corosio's openssl_stream, which anyhttp's Corosio build has, uses the zero-copy BIO pair API
-    # (BIO_nwrite0), which AWS-LC lacks.
+    # Corosio's openssl_stream, which anyhttp has, uses the zero-copy BIO pair API (BIO_nwrite0),
+    # which AWS-LC lacks.
     #
-    if (C_ARES_ASYNC_API STREQUAL "COROSIO" AND NOT C_ARES_ASYNC_TLS STREQUAL "OpenSSL")
-        message(FATAL_ERROR "C_ARES_ASYNC_ANYHTTP on Corosio needs C_ARES_ASYNC_TLS=OpenSSL, as "
-                            "anyhttp's Corosio build does not take AWS-LC")
+    if (NOT C_ARES_ASYNC_TLS STREQUAL "OpenSSL")
+        message(FATAL_ERROR "C_ARES_ASYNC_ANYHTTP needs C_ARES_ASYNC_TLS=OpenSSL, as anyhttp does "
+                            "not take AWS-LC on Corosio")
     endif()
 
     if (NOT TARGET anyhttp::anyhttp)
         include(FetchContent)
-        set(ANYHTTP_API "${C_ARES_ASYNC_API}" CACHE STRING "" FORCE)
+        set(ANYHTTP_API "COROSIO" CACHE STRING "" FORCE)
         # the very same TLS library, which ngtcp2's crypto backend has to agree with
         set(TLS_LIBRARY "${C_ARES_ASYNC_TLS}" CACHE STRING "" FORCE)
-        if (C_ARES_ASYNC_TLS STREQUAL "AWS-LC" AND DEFINED ssl_ROOT)
-            set(BORINGSSL_ROOT "${ssl_ROOT}" CACHE PATH "" FORCE)
-        endif()
         FetchContent_Declare(
             anyhttp
             GIT_REPOSITORY https://github.com/pgit/anyhttp.git
@@ -242,124 +224,102 @@ if (C_ARES_ASYNC_ANYHTTP)
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
         c_ares_async_skip_compile_commands("${anyhttp_SOURCE_DIR}")
-    elseif (DEFINED ANYHTTP_API AND NOT ANYHTTP_API STREQUAL C_ARES_ASYNC_API)
+    elseif (DEFINED ANYHTTP_API AND NOT ANYHTTP_API STREQUAL "COROSIO")
         message(FATAL_ERROR "anyhttp::anyhttp is built for ANYHTTP_API=${ANYHTTP_API}, and "
-                            "C_ARES_ASYNC_ANYHTTP needs it for C_ARES_ASYNC_API=${C_ARES_ASYNC_API}")
+                            "C_ARES_ASYNC_ANYHTTP needs it for COROSIO")
     endif()
 endif()
 
 # --------------------------------------------------------------------------------------------------
 #
-# The library: headers, and nothing to build. c_ares_async::headers is what either runtime needs
-# of them -- the headers, c-ares, the TLS library, threads and C++20 -- and the runtime targets add
-# their runtime to it, and define the macro that selects it in c_ares_async/runtime.hpp. Those are
-# what a program links: c_ares_async::asio or c_ares_async::corosio.
+# The library: c_ares_async::c_ares_async, which is what a program links. Static, or shared with
+# BUILD_SHARED_LIBS. Its interface is Capy's and Corosio's, and the status codes of c-ares; the TLS
+# library and anyhttp are its own business.
 #
-add_library(c_ares_async_headers INTERFACE)
-add_library(c_ares_async::headers ALIAS c_ares_async_headers)
-set_target_properties(c_ares_async_headers PROPERTIES EXPORT_NAME headers)
+add_library(
+    c_ares_async
+    src/address.hpp
+    src/background.hpp
+    src/completion.hpp
+    src/corosio_backend.cpp
+    src/error.cpp
+    src/keylog.hpp
+    src/log.hpp
+    src/resolver.cpp
+    src/server_list.cpp
+    src/server_list.hpp
+    src/socket_functions.cpp
+    src/socket_functions.hpp
+    src/tls_transport.cpp
+    src/tls_transport.hpp)
+add_library(c_ares_async::c_ares_async ALIAS c_ares_async)
 
 target_sources(
-    c_ares_async_headers
-    INTERFACE FILE_SET HEADERS
-              BASE_DIRS include
-              FILES include/c_ares_async.hpp
-                    include/c_ares_async/asio/event_loop.hpp
-                    include/c_ares_async/asio/formatter.hpp
-                    include/c_ares_async/asio/runtime.hpp
-                    include/c_ares_async/corosio/background.hpp
-                    include/c_ares_async/corosio/event_loop.hpp
-                    include/c_ares_async/corosio/formatter.hpp
-                    include/c_ares_async/corosio/runtime.hpp
-                    include/c_ares_async/detail/anyhttp_bridge.hpp
-                    include/c_ares_async/detail/anyhttp_transport.hpp
-                    include/c_ares_async/detail/doh_bridge.hpp
-                    include/c_ares_async/detail/doq_bridge.hpp
-                    include/c_ares_async/detail/event_loop.hpp
-                    include/c_ares_async/detail/keylog.hpp
-                    include/c_ares_async/detail/log.hpp
-                    include/c_ares_async/detail/server_list.hpp
-                    include/c_ares_async/detail/socket_functions.hpp
-                    include/c_ares_async/detail/tls_transport.hpp
-                    include/c_ares_async/error.hpp
-                    include/c_ares_async/ext/asio/capy_spawn.hpp
-                    include/c_ares_async/ext/asio/executor.hpp
-                    include/c_ares_async/ext/asio/io_backend.hpp
-                    include/c_ares_async/ext/asio/use_capy.hpp
-                    include/c_ares_async/ext/corosio/io_backend.hpp
-                    include/c_ares_async/https_record.hpp
-                    include/c_ares_async/impl/anyhttp_transport.ipp
-                    include/c_ares_async/impl/error.ipp
-                    include/c_ares_async/impl/resolver.ipp
-                    include/c_ares_async/impl/server_list.ipp
-                    include/c_ares_async/impl/socket_functions.ipp
-                    include/c_ares_async/impl/tls_transport.ipp
-                    include/c_ares_async/io_backend.hpp
-                    include/c_ares_async/logging.hpp
-                    include/c_ares_async/resolver.hpp
-                    include/c_ares_async/runtime.hpp
-                    include/c_ares_async/tls_options.hpp
-                    include/c_ares_async/version.hpp)
+    c_ares_async
+    PUBLIC FILE_SET HEADERS
+           BASE_DIRS include
+           FILES include/c_ares_async.hpp
+                 include/c_ares_async/error.hpp
+                 include/c_ares_async/ext/asio/capy_spawn.hpp
+                 include/c_ares_async/ext/asio/executor.hpp
+                 include/c_ares_async/ext/asio/io_backend.hpp
+                 include/c_ares_async/ext/asio/use_capy.hpp
+                 include/c_ares_async/ext/corosio/io_backend.hpp
+                 include/c_ares_async/formatter.hpp
+                 include/c_ares_async/https_record.hpp
+                 include/c_ares_async/io_backend.hpp
+                 include/c_ares_async/logging.hpp
+                 include/c_ares_async/resolver.hpp
+                 include/c_ares_async/tls_options.hpp
+                 include/c_ares_async/types.hpp
+                 include/c_ares_async/version.hpp)
 
-target_compile_features(c_ares_async_headers INTERFACE cxx_std_20)
-target_link_libraries(c_ares_async_headers INTERFACE c-ares::cares ${c_ares_async_tls_libraries}
-                                                     Threads::Threads)
+target_compile_features(c_ares_async PUBLIC cxx_std_20)
 
+#
+# Capy and Corosio are not installed along with the library, so what is exported cannot name them:
+# the package configuration file adds them back.
+#
+target_link_libraries(
+    c_ares_async
+    PUBLIC c-ares::cares $<BUILD_INTERFACE:Boost::corosio> $<BUILD_INTERFACE:Boost::capy>
+           Threads::Threads
+    PRIVATE ${c_ares_async_tls_libraries})
+
+# it may end up in a shared library, as Capy and Corosio may
+set_target_properties(
+    c_ares_async PROPERTIES POSITION_INDEPENDENT_CODE ON VERSION ${PROJECT_VERSION}
+                            SOVERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR})
+
+if (C_ARES_ASYNC_ANYHTTP)
+    target_sources(
+        c_ares_async PRIVATE src/anyhttp_bridge.hpp src/anyhttp_transport.cpp
+                             src/anyhttp_transport.hpp src/doh_bridge.hpp src/doq_bridge.hpp)
+    target_link_libraries(c_ares_async PRIVATE anyhttp::anyhttp)
+    target_compile_definitions(c_ares_async PRIVATE C_ARES_ASYNC_ANYHTTP=1)
+endif()
+
+#
+# And the bridge for a program that is Asio's, which is headers: the backend that has a resolver
+# wait on Asio's event loop, and capy_spawn(). Those are in ext/asio.
+#
 if (TARGET Boost::headers)
     add_library(c_ares_async_asio INTERFACE)
     add_library(c_ares_async::asio ALIAS c_ares_async_asio)
-    target_link_libraries(c_ares_async_asio INTERFACE c_ares_async_headers Boost::headers)
-    target_compile_definitions(c_ares_async_asio INTERFACE C_ARES_ASYNC_ASIO=1)
-endif()
-
-if (TARGET Boost::corosio AND TARGET Boost::capy)
-    add_library(c_ares_async_corosio INTERFACE)
-    add_library(c_ares_async::corosio ALIAS c_ares_async_corosio)
-    target_link_libraries(c_ares_async_corosio INTERFACE c_ares_async_headers Boost::corosio
-                                                         Boost::capy)
-    target_compile_definitions(c_ares_async_corosio INTERFACE C_ARES_ASYNC_COROSIO=1)
-endif()
-
-#
-# What the tests, the examples and the snippets link: the runtime of this build tree, which is
-# also the name of the directories that what belongs to one runtime only lives in.
-#
-string(TOLOWER ${C_ARES_ASYNC_API} c_ares_async_runtime)
-
-#
-# DNS over QUIC and DNS over HTTPS, on top of the target of this build's runtime -- c_ares_async::asio or
-# c_ares_async::corosio, which is what anyhttp is built for: anyhttp, and the macro that has the
-# headers use it. Every translation unit of a program that makes a resolver of that runtime has to
-# agree on that macro, so a program that uses this target uses it everywhere instead of the
-# runtime's. It is not installed: anyhttp is built as part of this build, and only for it.
-#
-if (C_ARES_ASYNC_ANYHTTP AND TARGET c_ares_async_${c_ares_async_runtime})
-    add_library(c_ares_async_anyhttp INTERFACE)
-    add_library(c_ares_async::anyhttp ALIAS c_ares_async_anyhttp)
-    target_link_libraries(c_ares_async_anyhttp INTERFACE c_ares_async_${c_ares_async_runtime}
-                                                         anyhttp::anyhttp)
-    target_compile_definitions(c_ares_async_anyhttp INTERFACE C_ARES_ASYNC_ANYHTTP=1)
-endif()
-
-#
-# And the target they link for it: the runtime's own, or c_ares_async::anyhttp, which is the same
-# with DNS over QUIC and DNS over HTTPS added, where this build has it.
-#
-if (TARGET c_ares_async::anyhttp)
-    set(c_ares_async_target c_ares_async::anyhttp)
+    target_link_libraries(c_ares_async_asio INTERFACE c_ares_async Boost::headers)
 else()
-    set(c_ares_async_target c_ares_async::${c_ares_async_runtime})
+    message(STATUS "c_ares_async: no c_ares_async::asio, as that takes Boost")
 endif()
-
-foreach (runtime IN ITEMS asio corosio anyhttp)
-    if (TARGET c_ares_async::${runtime})
-        message(STATUS "c_ares_async: c_ares_async::${runtime} is there")
-    endif()
-endforeach()
 
 # --------------------------------------------------------------------------------------------------
 
-if (C_ARES_ASYNC_INSTALL)
+#
+# anyhttp is not installed, and a static library does not have it in it. So there is no package of a
+# build with it, only the library as part of somebody's build.
+#
+if (C_ARES_ASYNC_INSTALL AND C_ARES_ASYNC_ANYHTTP)
+    message(STATUS "c_ares_async: no install rules, as C_ARES_ASYNC_ANYHTTP is on")
+elseif (C_ARES_ASYNC_INSTALL)
     include(cmake/install.cmake)
 endif()
 

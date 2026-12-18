@@ -3,12 +3,11 @@
 
 //
 // DNS over HTTPS (RFC 8484), against anyhttp's server with a certificate made up for the
-// occasion. Only built where the tests are on c_ares_async::anyhttp, on either runtime.
+// occasion. Only built where the library has them, with C_ARES_ASYNC_ANYHTTP.
 //
+#include "doh_bridge.hpp"
 #include "keylog.hpp"
 #include "resolver_fixture.hpp"
-
-#include <c_ares_async/detail/doh_bridge.hpp>
 
 #include <anyhttp/common.hpp>
 
@@ -75,7 +74,7 @@ protected:
    void SetUp() override
    {
       //
-      // On the resolver's executor, which is anyhttp's runtime, as for DNS over QUIC.
+      // On the resolver's executor, which is Corosio's, as for DNS over QUIC.
       //
       server.use_https(executor(), certificate, server_path(), max_streams(), GetParam());
       server.add_address("www.example.test", "192.0.2.1");
@@ -568,9 +567,8 @@ TEST_P(DnsOverHttps, LetsGoOfAConnectionBeingMadeWhenDestroyed)
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(100));
 }
 
-#if C_ARES_ASYNC_COROSIO
 //
-// On Corosio, run() ends the session on its way out, which join() waits for. c-ares still has the
+// run() ends the session on its way out, which join() waits for. c-ares still has the
 // socket of it, and reads the end of its stream once it runs again.
 //
 TEST_P(DnsOverHttps, ConnectsAgainWhenLaunchedAgain)
@@ -591,7 +589,6 @@ TEST_P(DnsOverHttps, ConnectsAgainWhenLaunchedAgain)
    EXPECT_THAT(endpoints, ElementsAre(endpoint("192.0.2.2", 443)));
    EXPECT_EQ(logged_count(log_level::info, "established with"), 2u);
 }
-#endif
 
 //
 // anyhttp writes it, to a file of its own opening -- for TLS over TCP, only where it gets at the
@@ -609,7 +606,7 @@ TEST_P(DnsOverHttps, LogsTheSecretsOfTheHandshake)
    const auto [ec, endpoints] = resolve("www.example.test");
    EXPECT_FALSE(ec) << ec.message();
 
-   if (C_ARES_ASYNC_COROSIO && GetParam() != anyhttp::Protocol::h3)
+   if (GetParam() != anyhttp::Protocol::h3)
    {
       EXPECT_TRUE(std::filesystem::exists(keylog.path)) << "opened all the same";
       EXPECT_THAT(keylog.lines(), IsEmpty());

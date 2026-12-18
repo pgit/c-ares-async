@@ -88,26 +88,11 @@
         {
             "name": "anyhttp",
             "displayName": "DNS over QUIC and HTTPS",
-            "description": "A debug build against AWS-LC with DNS over QUIC and DNS over HTTPS, in build-anyhttp/: anyhttp is fetched at the commit CMakeLists.txt pins, and built for its QUIC and its HTTP client",
-            "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
+            "description": "A debug build with DNS over QUIC and DNS over HTTPS, in build-anyhttp/: anyhttp is fetched at the commit CMakeLists.txt pins, and built for its QUIC and its HTTP client -- against the system's OpenSSL, as it does not take AWS-LC on Corosio",
+            "inherits": "devcontainer",
             "binaryDir": "${sourceDir}/build-anyhttp",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
-                "C_ARES_ASYNC_ANYHTTP": "ON"
-            }
-        },
-        {
-            "name": "anyhttp-corosio",
-            "displayName": "DNS over QUIC and HTTPS on Corosio",
-            "description": "DNS over QUIC and DNS over HTTPS with the tests and examples on Corosio, in build-anyhttp-corosio/: anyhttp is built for Corosio, on Capy and Corosio at the commits CMakeLists.txt pins, and against the system's OpenSSL, as anyhttp does not take AWS-LC on Corosio",
-            "inherits": "devcontainer",
-            "binaryDir": "${sourceDir}/build-anyhttp-corosio",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "C_ARES_ASYNC_API": "COROSIO",
                 "C_ARES_ASYNC_ANYHTTP": "ON",
                 "C_ARES_ASYNC_TLS": "OpenSSL"
             }
@@ -121,34 +106,6 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "C_ARES_ASYNC_TLS": "OpenSSL"
-            }
-        },
-        {
-            "name": "corosio",
-            "displayName": "Corosio",
-            "description": "The tests and examples on Corosio instead of Asio, in build-corosio/: coroutines only, and Capy and Corosio are fetched at the commits CMakeLists.txt pins",
-            "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
-            "binaryDir": "${sourceDir}/build-corosio",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "C_ARES_ASYNC_API": "COROSIO"
-            }
-        },
-        {
-            "name": "corosio-asan",
-            "displayName": "Corosio, AddressSanitizer + UBSan",
-            "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
-            "binaryDir": "${sourceDir}/build-corosio-asan",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "C_ARES_ASYNC_API": "COROSIO",
-                "CMAKE_CXX_FLAGS": "-stdlib=libc++ -Wall -Wextra -Wno-missing-designated-field-initializers -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
             }
         },
         {
@@ -187,24 +144,12 @@
             "configurePreset": "anyhttp"
         },
         {
-            "name": "anyhttp-corosio",
-            "configurePreset": "anyhttp-corosio"
-        },
-        {
             "name": "openssl",
             "configurePreset": "openssl"
         },
         {
             "name": "gcc",
             "configurePreset": "gcc"
-        },
-        {
-            "name": "corosio",
-            "configurePreset": "corosio"
-        },
-        {
-            "name": "corosio-asan",
-            "configurePreset": "corosio-asan"
         }
     ],
     "testPresets": [
@@ -241,11 +186,6 @@
             "inherits": "base"
         },
         {
-            "name": "anyhttp-corosio",
-            "configurePreset": "anyhttp-corosio",
-            "inherits": "base"
-        },
-        {
             "name": "openssl",
             "configurePreset": "openssl",
             "inherits": "base"
@@ -253,16 +193,6 @@
         {
             "name": "gcc",
             "configurePreset": "gcc",
-            "inherits": "base"
-        },
-        {
-            "name": "corosio",
-            "configurePreset": "corosio",
-            "inherits": "base"
-        },
-        {
-            "name": "corosio-asan",
-            "configurePreset": "corosio-asan",
             "inherits": "base"
         }
     ]

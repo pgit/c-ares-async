@@ -1,20 +1,22 @@
 #
 # Install rules, and the package that find_package(c_ares_async) picks up afterwards.
 #
-# There is nothing but headers to install, and they serve both runtimes, whichever this build is
-# on. What is exported is c_ares_async::headers; the runtime targets are made by the package
-# configuration file, as the components asked for, where the runtime is there -- an exported one
-# would have to name the Capy and Corosio of this build, which are not installed.
+# What is exported is c_ares_async::c_ares_async, without the Capy and Corosio of this build, which
+# are not installed: the package configuration file adds those of the consumer. It also makes
+# c_ares_async::asio, which is the component to ask for.
 #
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-set(C_ARES_ASYNC_INSTALL_CMAKEDIR "${CMAKE_INSTALL_DATADIR}/cmake/c_ares_async"
+set(C_ARES_ASYNC_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/c_ares_async"
     CACHE STRING "Where to install the CMake package of c_ares_async, relative to the prefix")
 
 install(
-    TARGETS c_ares_async_headers
+    TARGETS c_ares_async
     EXPORT c_ares_async-targets
+    ARCHIVE COMPONENT c_ares_async_development
+    LIBRARY COMPONENT c_ares_async_runtime
+            NAMELINK_COMPONENT c_ares_async_development
     FILE_SET HEADERS COMPONENT c_ares_async_development)
 
 install(
@@ -29,13 +31,11 @@ configure_package_config_file(
     NO_SET_AND_CHECK_MACRO)
 
 #
-# 0.2 may well break what 0.1 promised, so a consumer asking for 0.1 does not get 0.2. Headers
-# are the same for every architecture.
+# 0.2 may well break what 0.1 promised, so a consumer asking for 0.1 does not get 0.2.
 #
 write_basic_package_version_file(
     "${CMAKE_CURRENT_BINARY_DIR}/c_ares_async-config-version.cmake"
-    COMPATIBILITY SameMinorVersion
-    ARCH_INDEPENDENT)
+    COMPATIBILITY SameMinorVersion)
 
 install(
     FILES "${CMAKE_CURRENT_BINARY_DIR}/c_ares_async-config.cmake"

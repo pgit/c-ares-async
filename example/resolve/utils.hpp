@@ -19,8 +19,8 @@
 //
 // Under NDEBUG this is plain run() and prints nothing.
 //
-// A template only because the event loop is the one of whichever runtime this is built on, and
-// runtime.hpp is what knows which: it includes this, not the other way round. Both have run_one().
+// A template only because runtime.hpp is what knows the event loop: it includes this, not the
+// other way round.
 //
 template <typename Context>
 std::size_t run(Context& context)

@@ -8,7 +8,7 @@
 //
 #pragma once
 
-#include <c_ares_async/runtime.hpp>
+#include <c_ares_async/types.hpp>
 
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/execution/context.hpp>
@@ -28,7 +28,7 @@
 #include <optional>
 #include <utility>
 
-namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
+namespace c_ares_async
 {
 
 namespace detail
@@ -161,4 +161,4 @@ private:
    detail::asio_context_service* m_context;
 };
 
-} // namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
+} // namespace c_ares_async

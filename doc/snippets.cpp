@@ -8,8 +8,9 @@
 //
 #include <c_ares_async.hpp>
 
-#if C_ARES_ASYNC_ASIO
-#include <boost/asio/as_tuple.hpp>
+#include <c_ares_async/ext/asio/capy_spawn.hpp>
+#include <c_ares_async/ext/asio/io_backend.hpp>
+
 #include <boost/asio/awaitable.hpp>
 #include <boost/asio/bind_cancellation_slot.hpp>
 #include <boost/asio/cancel_after.hpp>
@@ -20,27 +21,25 @@
 #include <boost/asio/detached.hpp>
 #include <boost/asio/experimental/parallel_group.hpp>
 #include <boost/asio/io_context.hpp>
-#include <boost/asio/steady_timer.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/this_coro.hpp>
 #include <boost/asio/use_awaitable.hpp>
-#else
 #include <boost/capy/error.hpp>
 #include <boost/capy/ex/run.hpp>
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/ex/strand.hpp>
 #include <boost/corosio/io_context.hpp>
 #include <boost/corosio/timeout.hpp>
-#endif
 
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <stop_token>
 #include <string>
 #include <string_view>
-#include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -49,7 +48,7 @@ namespace snippets
 
 // --------------------------------------------------------------------------------------------------
 //
-// What both runtimes have.
+// What is the same on every event loop.
 //
 
 // [coroutine]
@@ -179,49 +178,61 @@ void log_to_stderr(c_ares_async::resolver& resolver)
 
 // --------------------------------------------------------------------------------------------------
 //
-// What only Asio has.
+// From a program that is Asio's, through capy_spawn().
 //
-#if C_ARES_ASYNC_ASIO
-
 namespace asio = boost::asio;
+using c_ares_async::capy_spawn;
+
+using addresses = c_ares_async::results<c_ares_async::resolver::results_type>;
 
 // [token-exception]
 asio::awaitable<void> throws_what_goes_wrong(c_ares_async::resolver& resolver, std::string host)
 {
-   for (const auto& endpoint : co_await resolver.async_resolve(host, "443", asio::use_awaitable))
-      std::cout << endpoint << '\n';
+   const auto executor = co_await asio::this_coro::executor;
+
+   const auto [ec, endpoints] = co_await capy_spawn(executor)(resolver.resolve(host, "443"));
+   if (ec)
+      throw c_ares_async::system_error(ec, host);
+
+   for (const auto& endpoint : endpoints)
+      std::cout << endpoint.address().to_string() << " port " << endpoint.port() << '\n';
 }
 // [token-exception-end]
 
 // [token-tuple]
 asio::awaitable<void> yields_what_goes_wrong(c_ares_async::resolver& resolver, std::string host)
 {
-   const auto [ec, endpoints] =
-      co_await resolver.async_resolve(host, "443", asio::as_tuple(asio::use_awaitable));
+   const auto executor = co_await asio::this_coro::executor;
 
+   const auto [ec, endpoints] = co_await capy_spawn(executor)(resolver.resolve(host, "443"));
    std::cout << host << ": " << (ec ? ec.message() : "found") << '\n';
 }
 // [token-tuple-end]
 
 // [token-callback]
-void calls_back(c_ares_async::resolver& resolver, const std::string& host)
+void calls_back(asio::io_context& context, c_ares_async::resolver& resolver, std::string host)
 {
-   resolver.async_resolve(host, "443",
-                          [](c_ares_async::error_code ec, c_ares_async::resolver::results_type) {
-                             std::cout << (ec ? ec.message() : "found") << '\n';
-                          });
+   capy_spawn(context.get_executor())(resolver.resolve(std::move(host), "443"),
+                                      [](std::exception_ptr, addresses result) {
+                                         const auto& [ec, endpoints] = result;
+                                         std::cout << (ec ? ec.message() : "found") << '\n';
+                                      });
 }
 // [token-callback-end]
 
 // [both-at-once]
 asio::awaitable<void> addresses_and_record(c_ares_async::resolver& resolver, std::string host)
 {
-   auto [order, ec, endpoints, https_ec, records] =
+   const auto executor = co_await asio::this_coro::executor;
+
+   const auto [order, failed, found, https_failed, https_found] =
       co_await asio::experimental::make_parallel_group(
-         resolver.async_resolve(host, "443", asio::deferred),
-         resolver.async_resolve_https(host, asio::deferred))
+         capy_spawn(executor)(resolver.resolve(host, "443"), asio::deferred),
+         capy_spawn(executor)(resolver.resolve_https(host), asio::deferred))
          .async_wait(asio::experimental::wait_for_all(), asio::use_awaitable);
 
+   const auto& [ec, endpoints] = found;
+   const auto& [https_ec, records] = https_found;
    std::cout << host << ": " << endpoints.size() << " endpoint(s), " << records.size()
              << " record(s)\n";
 }
@@ -232,14 +243,10 @@ asio::awaitable<void> gives_up_after_a_while(c_ares_async::resolver& resolver, s
 {
    using namespace std::chrono_literals;
 
-   //
-   // With a timer of its own: cancel_after() without one asks the operation for an executor, which
-   // those of a resolver do not have.
-   //
-   asio::steady_timer timer(co_await asio::this_coro::executor);
+   const auto executor = co_await asio::this_coro::executor;
 
-   const auto [ec, endpoints] = co_await resolver.async_resolve(
-      host, "443", asio::cancel_after(timer, 5s, asio::as_tuple(asio::use_awaitable)));
+   const auto [ec, endpoints] = co_await capy_spawn(executor)(
+      resolver.resolve(host, "443"), asio::cancel_after(5s, asio::use_awaitable));
 
    if (ec == c_ares_async::errors::canceled)
       std::cerr << host << ": took too long\n";
@@ -247,14 +254,14 @@ asio::awaitable<void> gives_up_after_a_while(c_ares_async::resolver& resolver, s
 // [cancel-after-end]
 
 // [cancel-signal]
-void cancels_when_told(c_ares_async::resolver& resolver, asio::cancellation_signal& signal)
+void cancels_when_told(asio::io_context& context, c_ares_async::resolver& resolver,
+                       asio::cancellation_signal& signal)
 {
-   resolver.async_resolve("example.com", "443",
-                          asio::bind_cancellation_slot(
-                             signal.slot(), //
-                             [](c_ares_async::error_code ec, c_ares_async::resolver::results_type) {
-                                std::cout << ec.message() << '\n';
-                             }));
+   capy_spawn(context.get_executor())(
+      resolver.resolve("example.com", "443"),
+      asio::bind_cancellation_slot(signal.slot(), [](std::exception_ptr, addresses result) {
+         std::cout << std::get<0>(result).message() << '\n';
+      }));
 
    // and later, from the same thread:
    signal.emit(asio::cancellation_type::terminal);
@@ -271,9 +278,12 @@ void on_many_threads(asio::io_context& context)
          // The executor of this coroutine is the strand, which makes it that of the resolver as
          // well, and everything in here calls the resolver from inside it.
          //
-         c_ares_async::resolver resolver(co_await asio::this_coro::executor);
+         const auto executor = co_await asio::this_coro::executor;
+         c_ares_async::resolver resolver(c_ares_async::make_asio_backend(executor));
+         resolver.launch();
 
-         co_await print_addresses(resolver, "example.com");
+         co_await capy_spawn(executor)(print_addresses(resolver, "example.com"));
+         co_await capy_spawn(executor)(resolver.join());
       },
       asio::detached);
 }
@@ -281,9 +291,8 @@ void on_many_threads(asio::io_context& context)
 
 // --------------------------------------------------------------------------------------------------
 //
-// What only Corosio has.
+// On Corosio.
 //
-#else
 
 // [stop-token]
 c_ares_async::Task<void> stops_when_told(c_ares_async::resolver& resolver, std::stop_token token)
@@ -326,7 +335,5 @@ void on_many_threads(boost::corosio::io_context& context)
    }());
 }
 // [strand-corosio-end]
-
-#endif
 
 } // namespace snippets

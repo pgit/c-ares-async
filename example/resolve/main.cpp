@@ -3,8 +3,8 @@
 
 //
 // Resolves the host names given on the command line, or those of the URLs listed in a file, using
-// c-ares driven by the event loop of the runtime the program is built on. With --native, the
-// resolver of that runtime itself (a getaddrinfo() call on a thread of its own) is used instead,
+// c-ares driven by the event loop of Corosio. With --native, the resolver of Corosio itself (a
+// getaddrinfo() call on a thread of its own) is used instead,
 // which is the behaviour to compare against.
 //
 #include "runtime.hpp"
@@ -738,8 +738,6 @@ Task<void> resolveAll(const Config& config, LookupFunction lookup)
    // co_await, so they can share the above without further ado.
    //
    auto worker = [&]() -> Task<void> {
-      co_await app::observe_cancellation();
-
       //
       // Whether the worker was cancelled is what to ask, not the lookup's error: an answer that
       // was already on its way when the signal came is a good one, and going by that alone the
@@ -791,8 +789,6 @@ Task<Lookup> lookupWithNative(app::native_resolver& resolver, const Config& conf
 
 Task<void> resolveWithNative(const c_ares_async::Executor& executor, const Config& config)
 {
-   co_await app::observe_cancellation();
-
    if (!config.servers.empty())
       out->warn("--server is not supported by {}, ignoring it", app::native_resolver::name);
 
@@ -884,8 +880,7 @@ Task<std::optional<std::string>> lookupServers(const c_ares_async::Executor& exe
                                                std::string_view servers)
 {
    //
-   // Only if there is a name to look up at all. By pointer rather than in a std::optional, which
-   // one of the runtimes does not take a resolver in -- see doc/corosio.rst.
+   // Only if there is a name to look up at all.
    //
    std::unique_ptr<c_ares_async::resolver> resolver;
    std::string addresses;
@@ -942,8 +937,6 @@ Task<std::optional<std::string>> lookupServers(const c_ares_async::Executor& exe
 
 Task<void> resolveWithAres(const c_ares_async::Executor& executor, const Config& config)
 {
-   co_await app::observe_cancellation();
-
    const auto servers = co_await lookupServers(executor, config.servers);
    if (!servers)
       co_return;
@@ -956,10 +949,9 @@ Task<void> resolveWithAres(const c_ares_async::Executor& executor, const Config&
       co_return;
    }
 
-   co_await app::next_to_run(
-      resolver, resolveAll(config, [&](const std::string& host) {
-         return lookupWithAres(resolver, config, host);
-      }));
+   co_await app::next_to_run(resolver, resolveAll(config, [&](const std::string& host) {
+                                return lookupWithAres(resolver, config, host);
+                             }));
 }
 
 int main(int argc, char* argv[])
