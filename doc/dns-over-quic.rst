@@ -100,7 +100,8 @@ should run.
 Building it
 -----------
 
-The ``anyhttp`` preset has it, in ``build-anyhttp/``:
+The ``anyhttp`` preset has it, in ``build-anyhttp/``, and there are ``anyhttp-release``,
+``anyhttp-asan``, ``anyhttp-tsan`` and ``anyhttp-gcc``:
 
 .. code-block:: bash
 

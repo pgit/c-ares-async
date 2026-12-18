@@ -379,22 +379,3 @@ TEST_F(CapySpawn, IsUnwoundWithTheContext)
    EXPECT_TRUE(frame.expired());
    EXPECT_FALSE(resumed);
 }
-
-#if C_ARES_ASYNC_ANYHTTP
-TEST_F(CapySpawn, HasNoDnsOverQuicOrHttpsYet)
-{
-   for (const bool https : {false, true})
-   {
-      try
-      {
-         c_ares_async::resolver other(
-            executor(), {.enabled = true, .quic = !https, .https = https, .verify = false});
-         ADD_FAILURE() << "made a resolver";
-      }
-      catch (const c_ares_async::system_error& error)
-      {
-         EXPECT_EQ(error.code(), c_ares_async::errc::operation_not_supported);
-      }
-   }
-}
-#endif

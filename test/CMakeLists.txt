@@ -18,9 +18,9 @@ FetchContent_MakeAvailable(googletest)
 # The tests ask a DNS server of their own on the loopback interface, see fake_dns_server.hpp, so
 # they need no network and say the same wherever they run.
 #
-# They are built twice, for a resolver on either event loop. Most of them are the same for both, see
-# event_loop_fixture.hpp; what is about one of them only is in corosio/ or asio/. The fake DNS
-# server is Asio's in both, so the tests need Boost, which the library does not.
+# C_ARES_ASYNC_TEST_EVENT_LOOP says which event loop the resolver is on in them. Most are the same
+# for both, see event_loop_fixture.hpp; what is about one of them only is in corosio/ or asio/. The
+# fake DNS server is Asio's either way, so the tests need Boost, which the library does not.
 #
 find_package(Boost ${C_ARES_ASYNC_BOOST_VERSION} REQUIRED)
 
@@ -31,7 +31,6 @@ endif()
 add_executable(
     c_ares_async_tests
     both_loops_test.cpp
-    corosio/stop_test.cpp
     error_test.cpp
     event_loop_fixture.hpp
     fake_dns_server.cpp
@@ -49,50 +48,37 @@ add_executable(
     tls_test.cpp)
 
 #
-# The same with the resolver on Asio's event loop, through the bridge of ext/asio, on an
+# On Corosio, there is DNS over QUIC and DNS over HTTPS as well, where the library has them: the
+# fake server speaks them with anyhttp's server, which comes with anyhttp along with the client, and
+# runs on the resolver's loop. On Asio, through the bridge of ext/asio, there is an
 # asio::io_context alone.
 #
-add_executable(
-    c_ares_async_asio_tests
-    asio/capy_spawn_test.cpp
-    asio/run.hpp
-    event_loop_fixture.hpp
-    fake_dns_server.cpp
-    fake_dns_server.hpp
-    https_test.cpp
-    keylog.hpp
-    resolver_fixture.hpp
-    resolver_test.cpp
-    test_certificate.cpp
-    test_certificate.hpp
-    threads_test.cpp
-    tls_test.cpp)
-target_compile_definitions(c_ares_async_asio_tests PRIVATE C_ARES_ASYNC_TEST_ASIO_BACKEND=1)
-
-#
-# DNS over QUIC and DNS over HTTPS, where the library has them, which is on Corosio only: the fake
-# server speaks them with anyhttp's server, which comes with anyhttp along with the client, and
-# runs on the resolver's loop.
-#
-if (C_ARES_ASYNC_ANYHTTP)
-    target_sources(c_ares_async_tests PRIVATE doh_test.cpp quic_test.cpp)
+if (C_ARES_ASYNC_TEST_EVENT_LOOP STREQUAL "COROSIO")
+    target_sources(c_ares_async_tests PRIVATE corosio/stop_test.cpp)
+    if (C_ARES_ASYNC_ANYHTTP)
+        target_sources(c_ares_async_tests PRIVATE doh_test.cpp quic_test.cpp)
+    endif()
+elseif (C_ARES_ASYNC_TEST_EVENT_LOOP STREQUAL "ASIO")
+    target_sources(c_ares_async_tests PRIVATE asio/capy_spawn_test.cpp asio/run.hpp)
+    target_compile_definitions(c_ares_async_tests PRIVATE C_ARES_ASYNC_TEST_ASIO_BACKEND=1)
+else()
+    message(FATAL_ERROR "C_ARES_ASYNC_TEST_EVENT_LOOP is '${C_ARES_ASYNC_TEST_EVENT_LOOP}', "
+                        "expected COROSIO or ASIO")
 endif()
 
 #
 # The fake server speaks TLS as well, with the same library the resolver links. Some of the tests
 # are about what is in src/.
 #
-foreach (target IN ITEMS c_ares_async_tests c_ares_async_asio_tests)
-    target_compile_definitions(${target} PRIVATE BOOST_ASIO_NO_DEPRECATED)
-    target_include_directories(${target} PRIVATE ../src)
-    target_link_libraries(
-        ${target} PRIVATE c_ares_async::asio GTest::gmock GTest::gtest_main
-                          ${c_ares_async_tls_libraries} Threads::Threads)
-    if (C_ARES_ASYNC_ANYHTTP)
-        target_compile_definitions(${target} PRIVATE C_ARES_ASYNC_ANYHTTP=1)
-        target_link_libraries(${target} PRIVATE anyhttp::anyhttp)
-    endif()
-endforeach()
+target_compile_definitions(c_ares_async_tests PRIVATE BOOST_ASIO_NO_DEPRECATED)
+target_include_directories(c_ares_async_tests PRIVATE ../src)
+target_link_libraries(
+    c_ares_async_tests PRIVATE c_ares_async::asio GTest::gmock GTest::gtest_main
+                               ${c_ares_async_tls_libraries} Threads::Threads)
+if (C_ARES_ASYNC_ANYHTTP)
+    target_compile_definitions(c_ares_async_tests PRIVATE C_ARES_ASYNC_ANYHTTP=1)
+    target_link_libraries(c_ares_async_tests PRIVATE anyhttp::anyhttp)
+endif()
 
 #
 # The library linked into a shared library, which shows nothing but what it has to. What comes out
@@ -128,8 +114,6 @@ set_target_properties(c_ares_async_test_this_coro_executor_asio PROPERTIES OUTPU
 
 include(GoogleTest)
 gtest_discover_tests(c_ares_async_tests DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 120)
-gtest_discover_tests(c_ares_async_asio_tests TEST_PREFIX "asio." DISCOVERY_TIMEOUT 60
-                     PROPERTIES TIMEOUT 120)
 
 # --------------------------------------------------------------------------------------------------
 

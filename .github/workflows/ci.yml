@@ -1,6 +1,6 @@
 #
 # Builds the library and runs its tests, once for every preset in CMakePresets.json. Every build
-# fetches Capy and Corosio at the commits CMakeLists.txt pins, and the anyhttp preset anyhttp, so
+# fetches Capy and Corosio at the commits CMakeLists.txt pins, and the anyhttp presets anyhttp, so
 # the jobs need github.com -- the tests themselves still need no network.
 #
 # The jobs run in the image that the devcontainer is built from, so what passes in the
@@ -39,7 +39,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [dev, release, asan, tsan, openssl, anyhttp, gcc]
+        preset:
+          - dev
+          - release
+          - asan
+          - tsan
+          - shared
+          - openssl
+          - openssl-release
+          - gcc
+          - gcc-release
+          - anyhttp
+          - anyhttp-release
+          - anyhttp-asan
+          - anyhttp-tsan
+          - anyhttp-gcc
+          - asio
+          - asio-release
+          - asio-asan
+          - asio-tsan
+          - asio-openssl
+          - asio-gcc
 
     steps:
       - uses: actions/checkout@v7

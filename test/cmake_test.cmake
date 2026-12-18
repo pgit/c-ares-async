@@ -18,6 +18,7 @@ set(cmake_test_cache "${cmake_test_binary_dir}/initial-cache.cmake")
 set(cmake_test_cache_content "")
 foreach (variable IN ITEMS
          CMAKE_BUILD_TYPE
+         BUILD_SHARED_LIBS
          CMAKE_CXX_COMPILER
          CMAKE_CXX_FLAGS
          CMAKE_EXE_LINKER_FLAGS

@@ -117,8 +117,8 @@ backend like this one.
 The tests
 ---------
 
-Most of the tests are the same on either event loop. They are built twice, as ``c_ares_async_tests``
-on Corosio's and as ``c_ares_async_asio_tests`` on Asio's, which CTest has with ``asio.`` in front.
+Most of the tests are the same on either event loop. A build has them on one of the two, Corosio's
+unless ``C_ARES_ASYNC_TEST_EVENT_LOOP`` is ``ASIO``, which the presets with ``asio`` in front say.
 :src:`test/event_loop_fixture.hpp` is where the two differ. What is about one of them only has a
 file of its own: :src:`test/corosio/stop_test.cpp` for stop tokens, ``corosio::timeout()`` and what
 happens to a context that goes first, and :src:`test/asio/capy_spawn_test.cpp` for completion tokens,

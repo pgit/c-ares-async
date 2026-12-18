@@ -54,6 +54,14 @@ option(C_ARES_ASYNC_BUILD_EXAMPLES "Build the examples of c_ares_async" ${PROJEC
 option(C_ARES_ASYNC_BUILD_DOCS
        "Build the code of the guide, and add the 'docs' target where Doxygen and Python are there"
        ${PROJECT_IS_TOP_LEVEL})
+#
+# The library is the same on either event loop, as that is up to the backend a resolver is made
+# with. The tests are run on one of them at a time.
+#
+set(C_ARES_ASYNC_TEST_EVENT_LOOP "COROSIO" CACHE STRING
+    "Event loop that the tests of c_ares_async have the resolver on: COROSIO or ASIO")
+set_property(CACHE C_ARES_ASYNC_TEST_EVENT_LOOP PROPERTY STRINGS COROSIO ASIO)
+
 option(C_ARES_ASYNC_INSTALL "Generate the install rules of c_ares_async" ${PROJECT_IS_TOP_LEVEL})
 
 #

@@ -177,6 +177,7 @@ The library is a static one, or a shared one with `BUILD_SHARED_LIBS`. It asks f
 | `C_ARES_ASYNC_TLS` | `OpenSSL` | The TLS library to link, `OpenSSL` or `AWS-LC`. `ssl_ROOT` says where the latter is installed. |
 | `C_ARES_ASYNC_ANYHTTP` | `OFF` | Builds DNS over QUIC and DNS over HTTPS into the library: fetches and builds anyhttp, for its QUIC and its HTTP client. With OpenSSL only, for resolvers on Corosio only, and without install rules. See [doc/dns-over-quic.rst](doc/dns-over-quic.rst) and [doc/dns-over-https.rst](doc/dns-over-https.rst). |
 | `C_ARES_ASYNC_BUILD_TESTS` | top-level only | Builds the tests. Also off where `BUILD_TESTING` is. |
+| `C_ARES_ASYNC_TEST_EVENT_LOOP` | `COROSIO` | The event loop that the tests have the resolver on, `COROSIO` or `ASIO`. It makes no difference to the library. |
 | `C_ARES_ASYNC_BUILD_EXAMPLES` | top-level only | Builds the examples. |
 | `C_ARES_ASYNC_BUILD_DOCS` | top-level only | Builds the code of the guide, and adds the `docs` target where there is a `doxygen` and a `python3` to make them with. |
 | `C_ARES_ASYNC_INSTALL` | top-level only | Generates the install rules: the library, the headers and the CMake package. |
@@ -193,15 +194,23 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
-| Preset | Directory | |
-| --- | --- | --- |
-| `dev` | `build` | Debug, AWS-LC. The one to work with. |
-| `release` | `build-release` | The same, optimized. |
-| `asan` | `build-asan` | With the address and undefined behaviour sanitizers. |
-| `tsan` | `build-tsan` | With the thread sanitizer. |
-| `openssl` | `build-openssl` | OpenSSL instead of AWS-LC. |
-| `gcc` | `build-gcc` | GCC and libstdc++. |
-| `anyhttp` | `build-anyhttp` | OpenSSL, with DNS over QUIC and DNS over HTTPS built in. |
+Each preset has a directory of its own, `build-` and its name, but for `dev`, which is in `build`.
+The plain ones are on Corosio:
+
+| Preset | |
+| --- | --- |
+| `dev` | Debug, with clang, libc++ and AWS-LC. The one to work with. |
+| `release` | The same, optimized. |
+| `asan`, `tsan` | With the address and undefined behaviour sanitizers, and with the thread sanitizer. |
+| `shared` | With shared libraries. |
+| `openssl`, `openssl-release` | OpenSSL instead of AWS-LC. |
+| `gcc`, `gcc-release` | GCC, libstdc++ and OpenSSL. |
+
+With `anyhttp` in front, DNS over QUIC and DNS over HTTPS are built in, which takes OpenSSL:
+`anyhttp`, `anyhttp-release`, `anyhttp-asan`, `anyhttp-tsan` and `anyhttp-gcc`.
+
+With `asio` in front, the tests have the resolver on Asio's event loop instead. The library is the
+same: `asio`, `asio-release`, `asio-asan`, `asio-tsan`, `asio-openssl` and `asio-gcc`.
 
 Anywhere else it is a CMake project like any other:
 
@@ -213,8 +222,8 @@ cmake --install build --prefix /usr/local
 ```
 
 The tests need no network. They ask a DNS server of their own, which runs in the test on the
-loopback interface and answers over UDP, TCP and TLS. Most of them are built twice, with the
-resolver on Corosio's event loop and, as `asio.*`, on Asio's.
+loopback interface and answers over UDP, TCP and TLS. The resolver is on Corosio's event loop in
+them, or on Asio's with `C_ARES_ASYNC_TEST_EVENT_LOOP=ASIO`; most of the tests are the same.
 [GoogleTest](https://github.com/google/googletest) is used where it is installed and fetched where
 it is not. Two of the tests build a project of their own, [`test/cmake_test`](test/cmake_test),
 against the installed library and against the source tree -- which is what keeps the CMake snippets

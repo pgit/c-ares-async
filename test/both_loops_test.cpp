@@ -79,3 +79,24 @@ TEST(BothLoops, ResolveInOneProgram)
    EXPECT_THAT(resolve_on_corosio("2001:db8::1", "53"), ElementsAre("2001:db8::1:53"));
    EXPECT_THAT(resolve_on_asio("2001:db8::2", "53"), ElementsAre("2001:db8::2:53"));
 }
+
+#if C_ARES_ASYNC_ANYHTTP
+TEST(BothLoops, HaveNoDnsOverQuicOrHttpsOnAsiosYet)
+{
+   boost::asio::io_context context;
+   for (const bool https : {false, true})
+   {
+      try
+      {
+         c_ares_async::resolver resolver(
+            c_ares_async::make_asio_backend(context.get_executor()),
+            {.enabled = true, .quic = !https, .https = https, .verify = false});
+         ADD_FAILURE() << "made a resolver";
+      }
+      catch (const c_ares_async::system_error& error)
+      {
+         EXPECT_EQ(error.code(), c_ares_async::errc::operation_not_supported);
+      }
+   }
+}
+#endif
