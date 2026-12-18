@@ -102,6 +102,30 @@ if (c_ares_async_runtime STREQUAL "corosio")
 endif()
 
 #
+# The same tests with the resolver on Asio's event loop, through the bridge of ext/asio: compiled
+# for Capy, as those of a COROSIO build are, and run on an asio::io_context alone. What is about the
+# bridge itself is in asio_backend/.
+#
+if (c_ares_async_runtime STREQUAL "corosio")
+    add_executable(
+        c_ares_async_asio_backend_tests
+        asio_backend/capy_spawn_test.cpp
+        fake_dns_server.cpp
+        https_test.cpp
+        resolver_test.cpp
+        test_certificate.cpp
+        threads_test.cpp
+        tls_test.cpp)
+    target_compile_definitions(
+        c_ares_async_asio_backend_tests PRIVATE BOOST_ASIO_NO_DEPRECATED
+                                                C_ARES_ASYNC_TEST_ASIO_BACKEND=1)
+    target_link_libraries(
+        c_ares_async_asio_backend_tests
+        PRIVATE ${c_ares_async_target} Boost::headers GTest::gmock GTest::gtest_main
+                ${c_ares_async_tls_libraries} Threads::Threads)
+endif()
+
+#
 # Why a resolver on Corosio is given its executor rather than what capy::this_coro::executor
 # yields, with Capy and Corosio alone -- and the same on Asio, with Asio alone. The Corosio one
 # reads freed memory, which only AddressSanitizer is sure to tell, so they are built with the tests
@@ -125,6 +149,10 @@ set_target_properties(c_ares_async_test_this_coro_executor PROPERTIES OUTPUT_NAM
 
 include(GoogleTest)
 gtest_discover_tests(c_ares_async_tests DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 120)
+if (TARGET c_ares_async_asio_backend_tests)
+    gtest_discover_tests(c_ares_async_asio_backend_tests TEST_PREFIX "asio_backend." DISCOVERY_TIMEOUT 60
+                         PROPERTIES TIMEOUT 120)
+endif()
 
 # --------------------------------------------------------------------------------------------------
 
@@ -147,8 +175,14 @@ foreach (header IN LISTS c_ares_async_header_set)
         continue()
     endif()
 
+    # the backends are for Capy, and Asio's is the one that does bring Asio along
+    if (include MATCHES "^c_ares_async/(ext/|io_backend)" AND NOT c_ares_async_runtime STREQUAL
+                                                               "corosio")
+        continue()
+    endif()
+
     set(content "#include <${include}>\n")
-    if (c_ares_async_runtime STREQUAL "corosio")
+    if (c_ares_async_runtime STREQUAL "corosio" AND NOT include MATCHES "^c_ares_async/ext/asio/")
         string(APPEND content "\n#if defined(BOOST_ASIO_VERSION)\n"
                               "#error \"<${include}> brings Asio along on Corosio\"\n#endif\n")
     endif()

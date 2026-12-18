@@ -16,6 +16,14 @@
 
 #include <c_ares_async/resolver.hpp>
 
+#if C_ARES_ASYNC_TEST_ASIO_BACKEND
+#include <c_ares_async/ext/asio/capy_spawn.hpp>
+#include <c_ares_async/ext/asio/io_backend.hpp>
+
+#include <boost/asio/strand.hpp>
+#include <boost/asio/use_future.hpp>
+#endif
+
 #if C_ARES_ASYNC_COROSIO
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/ex/strand.hpp>
@@ -57,9 +65,29 @@ namespace
 // --------------------------------------------------------------------------------------------------
 //
 // What the two runtimes spell differently: the context, a strand of it, starting a coroutine on an
-// executor with its result to come back as a future, and an endpoint to compare with.
+// executor with its result to come back as a future, what a resolver on an executor is made with,
+// and an endpoint to compare with. With C_ARES_ASYNC_TEST_ASIO_BACKEND=1, the first four are Asio's
+// and the rest is as on Corosio, see corosio/event_loop_fixture.hpp.
 //
-#if C_ARES_ASYNC_COROSIO
+#if C_ARES_ASYNC_TEST_ASIO_BACKEND
+
+using Context = boost::asio::io_context;
+
+auto make_strand(Context& context) { return boost::asio::make_strand(context); }
+
+template <typename Executor, typename T>
+std::future<T> spawn(const Executor& executor, Task<T> task)
+{
+   return c_ares_async::capy_spawn(executor)(std::move(task), boost::asio::use_future);
+}
+
+template <typename Executor>
+auto event_loop(const Executor& executor)
+{
+   return c_ares_async::make_asio_backend(executor);
+}
+
+#elif C_ARES_ASYNC_COROSIO
 
 using Context = boost::corosio::io_context;
 
@@ -77,6 +105,16 @@ std::future<T> spawn(const Executor& executor, Task<T> task)
 
    return future;
 }
+
+template <typename Executor>
+Executor event_loop(const Executor& executor)
+{
+   return executor;
+}
+
+#endif
+
+#if C_ARES_ASYNC_COROSIO
 
 c_ares_async::TcpEndpoint endpoint(std::string_view address, unsigned short port)
 {
@@ -97,6 +135,12 @@ template <typename Executor, typename T>
 std::future<T> spawn(const Executor& executor, Task<T> task)
 {
    return boost::asio::co_spawn(executor, std::move(task), boost::asio::use_future);
+}
+
+template <typename Executor>
+Executor event_loop(const Executor& executor)
+{
+   return executor;
 }
 
 c_ares_async::TcpEndpoint endpoint(std::string_view address, unsigned short port)
@@ -296,7 +340,7 @@ protected:
    template <typename Executor>
    Task<tally> make_and_use(Executor executor, int first, int count)
    {
-      c_ares_async::resolver resolver(executor, tls);
+      c_ares_async::resolver resolver(event_loop(executor), tls);
       if (resolver.set_servers(servers))
          co_return tally{};
 
@@ -333,7 +377,7 @@ TEST_P(Threads, ShareOneResolverThroughAStrand)
    Context context;
    const auto strand = make_strand(context);
 
-   auto resolver = std::make_unique<c_ares_async::resolver>(strand, tls);
+   auto resolver = std::make_unique<c_ares_async::resolver>(event_loop(strand), tls);
    ASSERT_FALSE(resolver->set_servers(servers));
    resolver->set_logger(logger(strand));
    launch(*resolver);

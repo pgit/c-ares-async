@@ -12,9 +12,19 @@
 // server on a thread of its own would race whoever looks at what it was asked. The server's DNS
 // over QUIC is the exception: that is anyhttp's, on the resolver's loop.
 //
+// With C_ARES_ASYNC_TEST_ASIO_BACKEND=1, the resolver is on Asio's event loop as well, through
+// make_asio_backend(). There is one loop then, which is the server's, and nothing of Corosio runs:
+// the tests are the same, and so are the resolver and the coroutines they are made of.
+//
 #pragma once
 
 #include <c_ares_async/runtime.hpp>
+
+#if C_ARES_ASYNC_TEST_ASIO_BACKEND
+#include "../asio/run.hpp"
+
+#include <c_ares_async/ext/asio/io_backend.hpp>
+#endif
 
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/corosio/io_context.hpp>
@@ -27,6 +37,7 @@
 
 #include <chrono>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <ostream>
 #include <stdexcept>
@@ -53,9 +64,25 @@ inline void PrintTo(const endpoint& ep, std::ostream* os)
 class event_loop_fixture : public testing::Test
 {
 protected:
+#if C_ARES_ASYNC_TEST_ASIO_BACKEND
+   std::unique_ptr<c_ares_async::io_backend> executor()
+   {
+      return c_ares_async::make_asio_backend(context.get_executor());
+   }
+
+   c_ares_async::Executor task_executor()
+   {
+      return c_ares_async::asio_executor(context.get_executor());
+   }
+
+   boost::asio::any_io_executor server_executor() { return context.get_executor(); }
+#else
    c_ares_async::Executor executor() { return c_ares_async::Executor(context.get_executor()); }
 
+   c_ares_async::Executor task_executor() { return executor(); }
+
    boost::asio::any_io_executor server_executor() { return server_context.get_executor(); }
+#endif
 
    template <typename T>
    T run(c_ares_async::Task<T> task)
@@ -64,7 +91,7 @@ protected:
       std::exception_ptr failed;
 
       boost::capy::run_async(
-         executor(), [&](T value) noexcept { result.emplace(std::move(value)); },
+         task_executor(), [&](T value) noexcept { result.emplace(std::move(value)); },
          [&](std::exception_ptr error) noexcept { failed = error; })(std::move(task));
 
       if (!run_until([&] { return result.has_value() || failed != nullptr; }))
@@ -82,7 +109,7 @@ protected:
       std::exception_ptr failed;
 
       boost::capy::run_async(
-         executor(), [&]() noexcept { done = true; },
+         task_executor(), [&]() noexcept { done = true; },
          [&](std::exception_ptr error) noexcept { failed = error; })(std::move(task));
 
       if (!run_until([&] { return done || failed != nullptr; }))
@@ -95,7 +122,7 @@ protected:
    void start(c_ares_async::Task<void> task)
    {
       boost::capy::run_async(
-         executor(), []() noexcept {}, [](std::exception_ptr) noexcept {})(std::move(task));
+         task_executor(), []() noexcept {}, [](std::exception_ptr) noexcept {})(std::move(task));
    }
 
    //
@@ -154,6 +181,9 @@ protected:
    [[nodiscard]] bool
    run_until(Predicate done, std::chrono::steady_clock::duration limit = std::chrono::seconds(20))
    {
+#if C_ARES_ASYNC_TEST_ASIO_BACKEND
+      return ::run_until(context, std::move(done), limit);
+#else
       const auto deadline = std::chrono::steady_clock::now() + limit;
 
       while (!done())
@@ -175,6 +205,7 @@ protected:
       }
 
       return true;
+#endif
    }
 
    static c_ares_async::IpAddress ip_address(std::string_view address)
@@ -194,6 +225,10 @@ protected:
    //
    // In this order: the server's loop outlives the server, and the resolver's the resolver.
    //
+#if C_ARES_ASYNC_TEST_ASIO_BACKEND
+   boost::asio::io_context context;
+#else
    boost::asio::io_context server_context;
    boost::corosio::io_context context;
+#endif
 };

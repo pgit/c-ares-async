@@ -17,7 +17,11 @@
 #if C_ARES_ASYNC_COROSIO
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/when_any.hpp>
-#include <boost/corosio/delay.hpp>
+
+#include <c_ares_async/ext/corosio/io_backend.hpp>
+#if C_ARES_ASYNC_ANYHTTP
+#include <boost/corosio/io_context.hpp>
+#endif
 #endif
 
 #include <array>
@@ -39,6 +43,32 @@ namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
 
 // --------------------------------------------------------------------------------------------------
 
+#if C_ARES_ASYNC_COROSIO && C_ARES_ASYNC_ANYHTTP
+namespace detail
+{
+
+//
+// A socket of DNS over QUIC's or HTTPS's, as the same interface that one of the system's has.
+//
+class anyhttp_descriptor final : public io_descriptor
+{
+public:
+   explicit anyhttp_descriptor(anyhttp_transport::descriptor descriptor) noexcept
+      : m_descriptor(std::move(descriptor))
+   {
+   }
+
+   Task<error_code> wait(wait_type type) override { return m_descriptor.wait(type); }
+   void detach() override { m_descriptor.detach(); }
+   bool is_open() const noexcept override { return m_descriptor.is_open(); }
+
+private:
+   anyhttp_transport::descriptor m_descriptor;
+};
+
+} // namespace detail
+#endif
+
 //
 // One socket c-ares has opened. The event loop is only used to wait for readiness on it -- the
 // socket itself belongs to c-ares, which is why the descriptor is detached again, never closed.
@@ -49,6 +79,16 @@ namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
 //
 struct resolver::socket_watch
 {
+#if C_ARES_ASYNC_COROSIO
+   socket_watch(std::unique_ptr<io_descriptor> descriptor, ares_socket_t fd)
+      : fd(fd), descriptor(std::move(descriptor))
+   {
+   }
+
+   bool is_open() const { return descriptor->is_open(); }
+   void detach() { descriptor->detach(); }
+   Task<error_code> wait(wait_type type) const { return descriptor->wait(type); }
+#else
 #if C_ARES_ASYNC_ANYHTTP
    using descriptor_type = std::variant<detail::Descriptor, detail::anyhttp_transport::descriptor>;
 
@@ -76,12 +116,6 @@ struct resolver::socket_watch
       std::visit([](auto& descriptor) { descriptor.detach(); }, descriptor);
    }
 
-#if C_ARES_ASYNC_COROSIO
-   Task<error_code> wait(detail::wait_type type) const
-   {
-      return std::visit([&](const auto& descriptor) { return descriptor.wait(type); }, descriptor);
-   }
-#else
    template <typename F>
    void wait(detail::wait_type type, F&& on_ready)
    {
@@ -107,7 +141,11 @@ struct resolver::socket_watch
    }
 
    ares_socket_t fd;
+#if C_ARES_ASYNC_COROSIO
+   std::unique_ptr<io_descriptor> descriptor;
+#else
    descriptor_type descriptor;
+#endif
 
    bool want_read = false; // what c-ares is interested in
    bool want_write = false; //
@@ -349,10 +387,16 @@ inline void addrinfo_callback(void* arg, int status, int timeouts, ares_addrinfo
 
 // --------------------------------------------------------------------------------------------------
 
-inline resolver::resolver(executor_type executor, const tls_options& tls)
 #if C_ARES_ASYNC_COROSIO
-   : m_executor(std::move(executor))
+inline resolver::resolver(executor_type executor, const tls_options& tls)
+   : resolver(make_corosio_backend(std::move(executor)), tls)
+{
+}
+
+inline resolver::resolver(std::unique_ptr<io_backend> backend, const tls_options& tls)
+   : m_backend(std::move(backend)), m_executor(m_backend->get_executor())
 #else
+inline resolver::resolver(executor_type executor, const tls_options& tls)
    : m_executor(std::move(executor)), m_timer(std::make_unique<detail::Timer>(m_executor))
 #endif
 {
@@ -404,6 +448,14 @@ inline resolver::resolver(executor_type executor, const tls_options& tls)
       else if (tls.enabled && (tls.quic || tls.https))
       {
 #if C_ARES_ASYNC_ANYHTTP
+#if C_ARES_ASYNC_COROSIO
+         //
+         // anyhttp makes its sockets and timers itself, and is built for Corosio here.
+         //
+         if (!m_executor.context().template target<boost::corosio::io_context>())
+            throw system_error(make_error_code(errc::operation_not_supported),
+                               "DNS over QUIC and DNS over HTTPS need Corosio's event loop");
+#endif
          m_anyhttp = std::make_shared<detail::anyhttp_transport>(m_executor, tls, m_logger);
          m_anyhttp->install(m_channel); // before the channel has had a chance to open anything
 
@@ -642,12 +694,22 @@ inline void resolver::on_socket_state(ares_socket_t fd, bool readable, bool writ
       //
       try
       {
+#if C_ARES_ASYNC_COROSIO
+#if C_ARES_ASYNC_ANYHTTP
+         if (auto bridge = m_anyhttp ? m_anyhttp->find_descriptor(fd) : std::nullopt)
+            socket = std::make_shared<socket_watch>(
+               std::make_unique<detail::anyhttp_descriptor>(std::move(*bridge)), fd);
+#endif
+         if (!socket)
+            socket = std::make_shared<socket_watch>(m_backend->make_descriptor(fd), fd);
+#else
 #if C_ARES_ASYNC_ANYHTTP
          if (auto bridge = m_anyhttp ? m_anyhttp->find_descriptor(fd) : std::nullopt)
             socket = std::make_shared<socket_watch>(std::move(*bridge), fd);
 #endif
          if (!socket)
             socket = std::make_shared<socket_watch>(m_executor, fd);
+#endif
       }
       catch (const std::exception& error)
       {
@@ -817,18 +879,12 @@ inline void resolver::wake()
 // socket or two at a time.
 //
 // Every wait is a coroutine of its own, as when_any takes a range of one type only: the socket's,
-// Corosio's delay and Capy's waker are three.
+// the backend's delay and Capy's waker are three.
 //
 inline IoTask<> resolver::run()
 {
-   using detail::wait_type;
-
    const auto ready = [](std::shared_ptr<socket_watch> socket, wait_type type) -> IoTask<> {
       co_return results<>{co_await socket->wait(type)};
-   };
-
-   const auto expired = [](std::chrono::steady_clock::duration delay) -> IoTask<> {
-      co_return co_await boost::corosio::delay(delay);
    };
 
    const auto woken = [](boost::capy::async_waker& wakeup) -> IoTask<> {
@@ -896,7 +952,7 @@ inline IoTask<> resolver::run()
       if (timeval tv{}; ares_timeout(m_channel, nullptr, &tv))
       {
          using namespace std::chrono;
-         waits.push_back(expired(
+         waits.push_back(m_backend->delay(
             duration_cast<steady_clock::duration>(seconds(tv.tv_sec) + microseconds(tv.tv_usec))));
          causes.push_back({.timeout = true});
       }

@@ -24,7 +24,7 @@ using testing::UnorderedElementsAre;
 
 using Resolver = resolver_fixture;
 
-TEST_F(Resolver, HasTheExecutorItWasGiven) { EXPECT_EQ(resolver.get_executor(), executor()); }
+TEST_F(Resolver, HasTheExecutorItWasGiven) { EXPECT_EQ(resolver.get_executor(), task_executor()); }
 
 TEST_F(Resolver, ResolvesBothAddressFamilies)
 {

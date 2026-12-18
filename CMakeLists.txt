@@ -282,6 +282,11 @@ target_sources(
                     include/c_ares_async/detail/socket_functions.hpp
                     include/c_ares_async/detail/tls_transport.hpp
                     include/c_ares_async/error.hpp
+                    include/c_ares_async/ext/asio/capy_spawn.hpp
+                    include/c_ares_async/ext/asio/executor.hpp
+                    include/c_ares_async/ext/asio/io_backend.hpp
+                    include/c_ares_async/ext/asio/use_capy.hpp
+                    include/c_ares_async/ext/corosio/io_backend.hpp
                     include/c_ares_async/https_record.hpp
                     include/c_ares_async/impl/anyhttp_transport.ipp
                     include/c_ares_async/impl/error.ipp
@@ -289,6 +294,7 @@ target_sources(
                     include/c_ares_async/impl/server_list.ipp
                     include/c_ares_async/impl/socket_functions.ipp
                     include/c_ares_async/impl/tls_transport.ipp
+                    include/c_ares_async/io_backend.hpp
                     include/c_ares_async/logging.hpp
                     include/c_ares_async/resolver.hpp
                     include/c_ares_async/runtime.hpp

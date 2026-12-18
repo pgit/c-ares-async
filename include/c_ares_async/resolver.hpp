@@ -30,6 +30,7 @@
 #include <boost/asio/async_result.hpp>
 #else
 #include <c_ares_async/corosio/background.hpp>
+#include <c_ares_async/io_backend.hpp>
 
 #include <boost/capy/ex/async_waker.hpp>
 #endif
@@ -179,6 +180,22 @@ public:
    explicit resolver(executor_type executor, const tls_options& tls = {});
 
 #if C_ARES_ASYNC_COROSIO
+   /** Makes a resolver that waits on the event loop of `backend`, and runs on
+       its executor: @ref make_corosio_backend makes one for Corosio, which is
+       what the constructor that takes an executor uses, and
+       @ref make_asio_backend one for Asio.
+
+       @param backend The event loop.
+
+       @param tls Whether to use DNS over TLS, and how. DNS over QUIC and DNS
+       over HTTPS are there on Corosio only, and fail with
+       `errc::operation_not_supported` on any other backend.
+
+       @par Exceptions
+       As for the constructor that takes an executor.
+    */
+   explicit resolver(std::unique_ptr<io_backend> backend, const tls_options& tls = {});
+
    //
    // Makes a resolver that runs on 'strand', as the one above does on an executor. Corosio only:
    // capy::any_executor, which is the executor_type there, takes no capy::strand, so the strand
@@ -501,6 +518,9 @@ private:
    void update_timeout();
    void on_timeout();
 
+#if C_ARES_ASYNC_COROSIO
+   std::unique_ptr<io_backend> m_backend; // goes after everything that waits on it
+#endif
    executor_type m_executor;
 #if C_ARES_ASYNC_COROSIO
    //

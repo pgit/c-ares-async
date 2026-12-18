@@ -7,6 +7,7 @@
 //
 #pragma once
 
+#include <c_ares_async/io_backend.hpp>
 #include <c_ares_async/runtime.hpp>
 
 #include <boost/capy/cond.hpp>
@@ -32,12 +33,6 @@
 
 namespace c_ares_async::inline corosio::detail
 {
-
-enum class wait_type
-{
-   read,
-   write
-};
 
 //
 // One socket of c-ares', watched but not owned.

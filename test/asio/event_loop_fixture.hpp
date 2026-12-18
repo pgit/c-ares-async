@@ -32,6 +32,12 @@ protected:
    c_ares_async::Executor executor() { return context.get_executor(); }
 
    //
+   // What the coroutines of the test run on, which is the same, but for Capy on Asio's event loop,
+   // see corosio/event_loop_fixture.hpp.
+   //
+   c_ares_async::Executor task_executor() { return executor(); }
+
+   //
    // What the fake DNS server runs on, which is Asio on either runtime. Here it is the one
    // context there is.
    //
