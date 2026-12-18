@@ -185,8 +185,8 @@ public:
    static constexpr std::string_view name = "the Corosio resolver";
 
    //
-   // Corosio has a pool of threads for the blocking calls (io_context_options::threads), so a
-   // handful of lookups do go out at the same time -- just not as many as --concurrency asks for.
+   // Corosio has a pool of threads for the blocking calls, which is a single one unless
+   // io_context_options::thread_pool_size says otherwise: not as many as --concurrency asks for.
    //
    static constexpr std::string_view concurrency_note =
       "the Corosio resolver has as many lookups in flight as its thread pool has threads";

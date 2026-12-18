@@ -21,6 +21,7 @@
 namespace c_ares_async
 {
 
+/// @cond
 namespace detail
 {
 
@@ -97,6 +98,7 @@ private:
 };
 
 } // namespace detail
+/// @endcond
 
 /** Has a @ref resolver wait on the sockets and timers of Asio, so that there
     is no other event loop than that of `executor`.

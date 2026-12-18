@@ -3,20 +3,15 @@
 A command line for the library, and the place where it gets tried out.
 
 `resolve` looks up the host names given on the command line, or those of the URLs listed in a
-file, several at a time. By default it uses c-ares, driven by the event loop of the runtime the
-program is built on; with `--native` it uses the resolver of that runtime instead -- Asio's
-`ip::tcp::resolver` or Corosio's `resolver`, both of which run `getaddrinfo()` on a thread of
-their own. Both should print the same addresses -- only the c-ares path also looks up the HTTPS
-record, since `getaddrinfo()` answers with addresses and nothing else.
+file, several at a time. It runs on Corosio's event loop. By default it uses c-ares; with `--native`
+it uses Corosio's own `resolver` instead, which runs `getaddrinfo()` on threads of its own. Both
+should print the same addresses -- only the c-ares path also looks up the HTTPS record, since
+`getaddrinfo()` answers with addresses and nothing else.
 
 It is built along with the library where Boost.ProgramOptions and spdlog are found, as
-`build/example/resolve/resolve`, and on either runtime: what it needs of its event loop -- the
-loop itself, the signal handling, the workers of `--concurrency`, the resolver of the runtime --
-is in [`runtime.hpp`](runtime.hpp), one file per runtime, so that the program itself is the same
-on both. `build-corosio/example/resolve/resolve` is the one on Corosio, see
-[doc/corosio.rst](../../doc/corosio.rst).
-
-(`--native` was `--asio` until the library grew a second runtime.)
+`build/example/resolve/resolve`. What it needs of its event loop -- the loop itself, the signal
+handling, the workers of `--concurrency`, the resolver behind `--native` -- is in
+[`runtime.hpp`](runtime.hpp).
 
 ## Running
 
@@ -30,8 +25,8 @@ $ build/example/resolve/resolve -v localhost www.google.com
 ...
 ```
 
-`--service` selects the service name or port number to resolve for, `--native` switches to the
-resolver of the runtime, `--file` reads the names from a file of URLs, `--concurrency` sets how many of them are
+`--service` selects the service name or port number to resolve for, `--native` switches to Corosio's
+resolver, `--file` reads the names from a file of URLs, `--concurrency` sets how many of them are
 looked up at the same time (`--concurrency 1` for strictly one after the other, which is the
 easiest to follow with `-v`), `--ordered` keeps the output in the order the names were given,
 `--color` keeps the colours where the output does not go to a terminal (`| less -R`), `--help`
@@ -39,8 +34,8 @@ lists all options.
 
 `Ctrl-C` interrupts a lookup cleanly: it cancels the operation instead of stopping the event loop,
 which takes every pending query on the channel with it -- exactly what `Ctrl-C` is after, and
-nothing else here cancels. The cancellation is a cancellation slot on Asio and a
-`std::stop_token` on Corosio, which is the one thing `Ctrl-C` looks different behind.
+nothing else here cancels. What it triggers is the `std::stop_token` that all of the coroutines run
+with.
 
 `-v` also shows what the library has to say. It does not log by itself, so that is the function
 given to `resolver::set_logger()` passing the messages on to spdlog. Without `-v`, the library only
@@ -95,9 +90,7 @@ www.hobbylobby.com                   149.126.77.120   -                         
 
 `--concurrency` (10 unless told otherwise) is the number of names in flight at any time, with or
 without `--file`. It is that many coroutines, each taking the next name off the list, waiting for
-its answer and coming back for more, held together by a ranged
-[`experimental::make_parallel_group`](https://www.boost.org/doc/libs/release/doc/html/boost_asio/reference/experimental__make_parallel_group.html)
--- or, on Corosio, by `capy::when_all()` over the same coroutines.
+its answer and coming back for more, held together by `capy::when_all()`.
 There is still one channel and one thread: c-ares keeps all the queries apart by itself, over UDP
 as well as pipelined on the one connection `--dot` has. For the 1000 names of a list of popular
 sites, asked of 1.1.1.1:
@@ -112,10 +105,9 @@ given instead, which makes two runs comparable line by line. The price is that a
 takes its time, and a timeout is several seconds, holds back every row behind it: none of the
 lookups, but all of the progress.
 
-With `--native`, the number makes little difference: `getaddrinfo()` blocks, and what the runtime
-has to call it on is what it really has in flight. Asio uses a single thread unless its
-`resolver.threads` configuration says otherwise, so its lookups are answered strictly one after
-the other; Corosio has a small pool of them (`io_context_options::threads`).
+With `--native`, the number makes little difference: `getaddrinfo()` blocks, and what is really in
+flight is as many lookups as Corosio has threads for it, which is one unless its
+`io_context_options::thread_pool_size` says otherwise.
 
 ## DNS over TLS
 
@@ -167,7 +159,7 @@ handshake when offered one it does not know.
 servers to FILE, in the key log format that Wireshark reads as its "(Pre)-Master-Secret log
 filename", and `SSLKEYLOGFILE` does the same, as for curl and browsers -- with `--dot`, `--doq` or
 `--doh`, and nothing without them. The file is created with mode 0600, because whoever can read it
-can read the traffic, and a file that can't be written stops the run before any lookup. On Corosio,
+can read the traffic, and a file that can't be written stops the run before any lookup.
 `--doh` logs nothing but with `--doh-http3`: Corosio's TLS stream does not let anyhttp at its TLS
 library, which anyhttp warns of on every connection, and HTTP/3 goes over QUIC instead.
 

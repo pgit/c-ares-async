@@ -50,8 +50,8 @@ struct tls_options
        where that is all the server speaks -- or what @ref http says.
 
        Only with `C_ARES_ASYNC_ANYHTTP`, for anyhttp's HTTP client, and on
-       Corosio's event loop, as for @ref quic. It is the one or the other: a resolver asked for
-       both cannot be made.
+       Corosio's event loop, as for @ref quic. It is the one or the other: a
+       resolver asked for both cannot be made.
     */
    bool https = false;
 

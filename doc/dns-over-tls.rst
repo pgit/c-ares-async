@@ -14,7 +14,7 @@ What it does have is `ares_set_socket_functions_ex() <https://c-ares.org/docs/ar
 which replaces its socket layer wholesale. DNS over TCP is a length-prefixed byte stream and c-ares
 does that framing itself, so wrapping the stream in TLS is enough to make it DNS over TLS
 (`RFC 7858 <https://www.rfc-editor.org/rfc/rfc7858>`__). That is what
-:src:`include/c_ares_async/impl/tls_transport.ipp` does, against the OpenSSL API:
+:src:`src/tls_transport.cpp` does, against the OpenSSL API:
 
 * :cpp:member:`tls_options::enabled` puts the channel in ``ARES_FLAG_USEVC | ARES_FLAG_STAYOPEN`` -- TCP only,
   and the connection outlives the query, because otherwise it is a handshake per name;
@@ -28,7 +28,7 @@ does that framing itself, so wrapping the stream in TLS is enough to make it DNS
 The handshake itself is deliberately *not* driven from those callbacks. c-ares decides what to wait
 for from the queries it has pending, which has nothing to do with what the TLS library needs next,
 and answering a write-readiness event with ``EAGAIN`` because the handshake wants to read would just
-spin -- a connected socket is writable nearly always. So ``resolver::on_socket_event()`` calls
+spin -- a connected socket is writable nearly always. So :cpp:func:`resolver::run` calls
 ``tls_transport::advance()`` first, waits on whatever ``SSL_connect()`` asked for, and only lets c-ares
 see the socket once there is a session on it. A handshake that fails leaves the socket poisoned,
 and the next ``SSL_read()`` reports ``ECONNRESET`` so that c-ares fails the server the usual way.
@@ -99,14 +99,14 @@ whoever can read it can read the traffic. A resolver whose file cannot be opened
 the constructor throws, with the error of ``open()``.
 
 For DNS over TLS, the transport installs the keylog callback on its ``SSL_CTX``, which is its own,
-on either runtime and with either TLS library. For DNS over QUIC and DNS over HTTPS, the name goes
+on either event loop and with either TLS library. For DNS over QUIC and DNS over HTTPS, the name goes
 to anyhttp, as ``quic::Config::tls_keylog_file`` and ``client::Config::tls_keylog_file``, which
 opens the file again on every connect and fails the connect where it cannot. The resolver tries it
 once when it is made, as it does for DNS over TLS, so that a bad name does not look like a server
 that is not there, query after query.
 
-On Corosio, DNS over HTTPS over HTTP/2 or HTTP/1.1 is not logged. anyhttp's HTTP client goes over
-Corosio's TLS stream there, which makes its ``SSL_CTX`` on the first handshake and does not hand it
+DNS over HTTPS over HTTP/2 or HTTP/1.1 is not logged. anyhttp's HTTP client goes over Corosio's TLS
+stream, which makes its ``SSL_CTX`` on the first handshake and does not hand it
 out, so there is nothing to install the callback on. anyhttp warns of that in its own log, on every
 connection, and goes on without. DNS over QUIC, and DNS over HTTPS over HTTP/3, are logged all the
 same: anyhttp's QUIC has an ``SSL_CTX`` of its own.
@@ -128,4 +128,5 @@ Which TLS library
 
 ``-DC_ARES_ASYNC_TLS=OpenSSL`` (the default) or ``-DC_ARES_ASYNC_TLS=AWS-LC``, with ``-Dssl_ROOT=`` saying
 where the latter is installed. The transport uses nothing beyond the OpenSSL API that AWS-LC
-implements too, so the switch is a link-time one: no source file knows which of the two it got.
+implements too, but for the name of the key exchange group in the log message, which the two have
+under different names: :src:`src/tls_transport.cpp` goes by the headers it sees for that. With ``C_ARES_ASYNC_ANYHTTP`` it has to be OpenSSL, see :doc:`dns-over-quic`.

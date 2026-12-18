@@ -95,6 +95,8 @@ From Asio
 
 .. doxygenfunction:: c_ares_async::capy_spawn
 
+.. _types:
+
 Types
 -----
 

@@ -6,7 +6,8 @@ The documentation has two parts, and is made into one site:
   is the place to start, and the others are about how it all works. Its code is in
   [`snippets.cpp`](snippets.cpp), which is compiled with every build.
 * the **reference**: [`reference.rst`](reference.rst) says what goes where, and the content comes
-  from the comments in the public headers in [`include/c_ares_async`](../include/c_ares_async).
+  from the comments in the public headers in [`include/c_ares_async`](../include/c_ares_async), those
+  that [`Doxyfile.in`](Doxyfile.in) lists.
 
 ## Making it
 
@@ -28,8 +29,7 @@ apt-get install doxygen python3-pip python3-venv
 ```
 
 The target is not part of a regular build, and not there at all where CMake finds no `doxygen` or no
-`python3`. It can be made from a build on either runtime and gives the same result: the comments on
-the types of the two runtimes are in `asio/runtime.hpp`.
+`python3`.
 
 ## Writing it
 

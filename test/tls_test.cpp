@@ -100,7 +100,7 @@ protected:
    //
    // Held by pointer rather than in a std::optional, which asks whether a resolver converts to
    // an executor -- a question Capy's any_executor answers by failing to compile, see
-   // doc/corosio.rst.
+   // doc/event-loops.rst.
    //
    std::unique_ptr<c_ares_async::resolver> resolver;
    std::unique_ptr<launched<c_ares_async::resolver>> running; // after it: goes first

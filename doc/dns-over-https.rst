@@ -11,9 +11,9 @@ connection as the server allows. c-ares has no transport for it, nor any HTTP: t
 `anyhttp <https://github.com/pgit/anyhttp>`__'s client, as it takes anyhttp's QUIC for
 :doc:`dns-over-quic`.
 
-It is built where DNS over QUIC is: ``-DC_ARES_ASYNC_ANYHTTP=ON`` fetches and builds anyhttp, and
-makes the target ``c_ares_async::anyhttp``, see :doc:`dns-over-quic`. A resolver from a
-translation unit compiled with that takes :cpp:member:`tls_options::https`:
+It is built where DNS over QUIC is: ``-DC_ARES_ASYNC_ANYHTTP=ON`` fetches anyhttp and builds it into
+the library, see :doc:`dns-over-quic`. A resolver on Corosio's event loop then takes
+:cpp:member:`tls_options::https`:
 
 .. code-block:: cpp
 
@@ -42,10 +42,10 @@ it has it. :cpp:member:`tls_options::http` says otherwise:
   nothing: where UDP does not get through, or the server has no HTTP/3, the connection fails, and
   there is no falling back to TCP, as a browser would.
 
-Without ``C_ARES_ASYNC_ANYHTTP``, :cpp:member:`tls_options::https` makes the constructor throw
-:cpp:type:`system_error` with ``errc::operation_not_supported``, and with
-:cpp:member:`tls_options::quic` as well, with ``errc::invalid_argument``: it is the one or the
-other, and never anything else in its place.
+Without ``C_ARES_ASYNC_ANYHTTP``, or on any other event loop than Corosio's,
+:cpp:member:`tls_options::https` makes the constructor throw :cpp:type:`system_error` with
+``errc::operation_not_supported``, and with :cpp:member:`tls_options::quic` as well, with
+``errc::invalid_argument``: it is the one or the other, and never anything else in its place.
 
 Whose certificate
 -----------------
@@ -61,10 +61,10 @@ How it is done
 
 Much as DNS over QUIC is, see :doc:`dns-over-quic`. c-ares does DNS over TCP --
 ``ARES_FLAG_USEVC | ARES_FLAG_STAYOPEN`` -- and the transport goes in where the one for TLS does,
-in the socket functions. :src:`include/c_ares_async/detail/anyhttp_transport.hpp` is the transport
+in the socket functions. :src:`src/anyhttp_transport.hpp` is the transport
 of both: a socket of its own for every TCP connection that c-ares takes, each with a bridge to
-anyhttp. :src:`include/c_ares_async/detail/anyhttp_bridge.hpp` is the c-ares side of a bridge,
-which is the same for both, and :src:`include/c_ares_async/detail/doh_bridge.hpp` the one for
+anyhttp. :src:`src/anyhttp_bridge.hpp` is the c-ares side of a bridge,
+which is the same for both, and :src:`src/doh_bridge.hpp` the one for
 HTTPS:
 
 .. code-block:: text
@@ -109,10 +109,10 @@ the socket is anyhttp's, under a TLS session and HTTP/2 -- or QUIC and HTTP/3 --
 answer being there. The bridge says that itself, with the descriptor of the transport's that the
 resolver waits on.
 
-The bridge outlives the resolver where it has to: a session that is still being made, or requests
-that have not been answered, end on the executor after the resolver has gone. A session that is
-there ends the orderly way, with a ``GOAWAY`` and a ``close_notify``, which takes a coroutine that
-keeps the bridge -- two seconds at most for each of anyhttp's waits.
+As for DNS over QUIC, :cpp:func:`resolver::run` ends the sessions when it is stopped, and waits until
+nothing of them is left. A session that is there ends the orderly way, with a ``GOAWAY`` and a
+``close_notify``, which takes a while where the server does not answer -- two seconds at most for
+each of anyhttp's waits.
 
 What anyhttp needed
 -------------------
@@ -142,25 +142,24 @@ What is not there
 * **Padding** (section 8.1, RFC 8467), as for DNS over QUIC.
 * **The cache headers.** Section 5.1 has a response say how long it may be cached, which c-ares
   takes from the TTLs instead.
-* **Installing,** as for DNS over QUIC: ``c_ares_async::anyhttp`` is not installed.
-* **A key log over TCP on Corosio.** :cpp:member:`tls_options::keylog_file` logs the secrets of
-  HTTP/2 and HTTP/1.1 on Asio only: Corosio's TLS stream does not let anyhttp at its ``SSL_CTX``,
-  see :ref:`keylog`. HTTP/3 is logged on either runtime.
+* **Asio's event loop, and installing,** as for DNS over QUIC.
+* **A key log over TCP.** :cpp:member:`tls_options::keylog_file` does not log the secrets of HTTP/2
+  and HTTP/1.1: Corosio's TLS stream does not let anyhttp at its ``SSL_CTX``, see :ref:`keylog`.
+  HTTP/3 is logged.
 
 The messages are what they are for DNS over QUIC, with ``DoH`` in place of ``DoQ``. A certificate
-that is not taken is a connection that failed, here for ``--tls-hostname dns.google`` on 1.1.1.1,
-with AWS-LC:
+that is not taken is a connection that failed, here for ``--tls-hostname dns.google`` on 1.1.1.1:
 
 .. code-block:: text
 
-   error fd=8 DoH connection to 1.1.1.1:443 failed: CERTIFICATE_VERIFY_FAILED (SSL routines, OPENSSL_internal)
+   error fd=8 DoH connection to 1.1.1.1:443 failed: error:0A000086:SSL routines::certificate verify failed
 
 A server that does not answer queries at the URL is given up on, here for ``--doh-path
 /nothing-here``, which Cloudflare redirects:
 
 .. code-block:: text
 
-   error fd=8 DoH the server answers a query with status 301, giving up on 104.16.248.249:443
+   error fd=8 DoH the server answers a query with status 301: "301 Moved Permanently 301 Moved Permanently cloudflare", giving up on 1.1.1.1:443
 
 A session that the server has ended is no error, as for DNS over QUIC. It shows at the level of
 debugging, as ``connection over``, when the next query runs into it.

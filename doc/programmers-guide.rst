@@ -15,87 +15,137 @@ how it is all done rather than how it is used has a page of its own, starting wi
 Prerequisites
 -------------
 
-A C++20 compiler, c-ares 1.34 or later, and the runtime: Boost 1.88 or later for Asio, or Capy and
-Corosio. The README has :src:`the full list <README.md>`. The library is headers, so there is
-nothing to build; the runtime is the one of the target a program links, which has the same name
-whichever way the library gets into the build:
+A C++20 compiler, c-ares 1.34 or later, OpenSSL or AWS-LC, and Capy and Corosio, which the build
+fetches -- with Boost 1.88 or later for a program that is Asio's. The README has :src:`the full list
+<README.md>`, and the ways to get the library into a build. A program on Corosio links the library,
+and one on Asio the bridge, which brings the library along:
 
 .. code-block:: cmake
 
-   find_package(c_ares_async 0.1 REQUIRED)
-
+   target_link_libraries(app PRIVATE c_ares_async::c_ares_async)
    target_link_libraries(app PRIVATE c_ares_async::asio)
 
-``find_package(c_ares_async 0.1 REQUIRED COMPONENTS corosio)`` and ``c_ares_async::corosio`` are
-the same on Corosio. There is one header to include, which has everything:
+There is one header to include, which has everything but what is for Asio:
 
 .. code-block:: cpp
 
    #include <c_ares_async.hpp>
 
-What the target does is define ``C_ARES_ASYNC_ASIO`` or ``C_ARES_ASYNC_COROSIO``, which the headers
-take the runtime from -- one translation unit at a time, so the two can be in one program. The
-difference to a program is that Corosio has no completion tokens, and that the types in the
-interface are those of the runtime. They have the same names on both, such as :cpp:type:`Task` and
-:cpp:type:`TcpEndpoint`, and :ref:`the table on the Corosio page <corosio-runtimes>` says what each
-name stands for.
+The interface is written in the coroutines of Capy and the addresses of Corosio. They have names in
+``c_ares_async``, such as :cpp:type:`Task` and :cpp:type:`TcpEndpoint`, which :ref:`the reference
+<types>` lists.
 
 A first lookup
 --------------
 
-The whole of a program on Asio, which looks up the addresses of a name and then its HTTPS
-record:
+The whole of a program on Corosio, which looks up the addresses of a name:
 
-.. literalinclude:: ../example/asio/minimal.cpp
+.. literalinclude:: ../example/corosio/minimal.cpp
    :language: cpp
    :start-at: #include <c_ares_async.hpp>
 
 A :cpp:class:`resolver` is made on an executor, and from then on everything it does happens there.
-There is no thread behind it, so nothing happens unless the context runs.
+There is no thread behind it, so nothing happens unless the context runs. The same program on Asio
+is :src:`example/asio/minimal.cpp`, and :ref:`from-asio` goes through it.
 
-The same program on Corosio is :src:`example/corosio/minimal.cpp`.
+Running the resolver
+--------------------
 
-Two spellings of an operation
------------------------------
+**Nothing is received without** :cpp:func:`resolver::run`. A lookup sends its query, but the
+waiting, for the sockets of c-ares and for its timeouts, is done in there, and the resolver does not
+start it by itself. So nothing of it goes on once the coroutine it belongs to is through.
 
-The coroutine spelling
-^^^^^^^^^^^^^^^^^^^^^^
+Next to the lookups
+^^^^^^^^^^^^^^^^^^^
+
+``capy::when_any`` runs it next to the work that does the lookups. Once the work is done, that
+stops :cpp:func:`run() <resolver::run>`, and the coroutine goes on when both are through, before the
+resolver goes:
+
+.. literalinclude:: snippets.cpp
+   :language: cpp
+   :start-after: // [next-to-run]
+   :end-before: // [next-to-run-end]
+
+The work has to come back without an error, whatever the lookups came to: ``when_any`` takes no
+other branch for a winner, and stops nothing for one that fails.
+
+On its own
+^^^^^^^^^^
+
+Where there is no coroutine to put it in, :cpp:func:`resolver::launch` starts it, and
+:cpp:func:`resolver::join` stops it and waits until it is through:
+
+.. literalinclude:: snippets.cpp
+   :language: cpp
+   :start-after: // [launch]
+   :end-before: // [launch-end]
+
+.. warning::
+
+   A resolver that is launched has to be joined before it goes. One that is not ends the program
+   with ``std::terminate``, as a ``std::thread`` does that is still joinable. That goes for every way
+   out of the coroutine, an exception among them, so prefer ``when_any`` where there is a choice.
+
+The operations
+--------------
 
 :cpp:func:`resolver::resolve` and :cpp:func:`resolver::resolve_https` are coroutines that yield the
-error and the result as a tuple. Both runtimes have them, so code written like this builds on
-either:
+error and the result as a tuple:
 
 .. literalinclude:: snippets.cpp
    :language: cpp
    :start-after: // [coroutine]
    :end-before: // [coroutine-end]
 
-Completion tokens
-^^^^^^^^^^^^^^^^^
+What they return is a ``capy::task`` of ``capy::results``, which is what the combinators of Capy and
+Corosio take: a lookup goes into ``corosio::timeout()`` and ``capy::when_all()`` as it is. The
+examples from here on take a resolver that is running.
 
-On Asio there are also :cpp:func:`resolver::async_resolve` and
-:cpp:func:`resolver::async_resolve_https`, the same lookups as asynchronous operations that take any
-completion token. With ``use_awaitable``, what goes wrong is thrown:
+.. _from-asio:
+
+From a program that is Asio's
+-----------------------------
+
+Two things make the library one for Asio, and both are headers of their own:
+
+.. code-block:: cpp
+
+   #include <c_ares_async/ext/asio/capy_spawn.hpp>
+   #include <c_ares_async/ext/asio/io_backend.hpp>
+
+:cpp:func:`make_asio_backend` has the resolver wait on Asio's event loop, so that the
+``asio::io_context`` is the only one there is. And :cpp:func:`capy_spawn` is what ``co_spawn()`` is
+for an ``awaitable``: it runs a coroutine of Capy's on an executor of Asio's, as an operation that
+takes any completion token. Without one it is deferred, and can be awaited as it is:
 
 .. literalinclude:: snippets.cpp
    :language: cpp
-   :start-after: // [token-exception]
-   :end-before: // [token-exception-end]
+   :start-after: // [asio-awaitable]
+   :end-before: // [asio-awaitable-end]
 
-With ``as_tuple`` it is what the coroutine spelling does, which is how to tell one failure from
-another without catching anything:
-
-.. literalinclude:: snippets.cpp
-   :language: cpp
-   :start-after: // [token-tuple]
-   :end-before: // [token-tuple-end]
-
-And it can be a plain callback, which is never called from inside the function that it is given to:
+What went wrong with the lookup is in the result. The ``std::exception_ptr`` that comes ahead of it
+is for what the coroutine throws, which ``use_awaitable`` and the like throw again. A callback sees
+both:
 
 .. literalinclude:: snippets.cpp
    :language: cpp
-   :start-after: // [token-callback]
-   :end-before: // [token-callback-end]
+   :start-after: // [asio-callback]
+   :end-before: // [asio-callback-end]
+
+It is called on its associated executor, if it has one, and never from inside the function that it
+is given to.
+
+**Anything that is a coroutine of Capy's goes into it**, not only the lookups. What takes more than
+one of them is best written as one, with what Capy has for that, and spawned as a whole. The
+resolver needs no :cpp:func:`launch() <resolver::launch>` then:
+
+.. literalinclude:: snippets.cpp
+   :language: cpp
+   :start-after: // [asio-task]
+   :end-before: // [asio-task-end]
+
+The task is to be made right there, in the second pair of parentheses.
 
 Handling errors
 ---------------
@@ -127,10 +177,11 @@ The ones to expect:
      - The servers cannot be reached. With DNS over TLS this is also what a certificate that was
        turned down looks like, see :ref:`logging`.
    * - :cpp:var:`errors::canceled`
-     - The lookup was cancelled, or its resolver went away.
+     - The lookup was cancelled, or :cpp:func:`resolver::run` was stopped, or the resolver went away.
 
-The only thing that throws is the constructor of the :cpp:class:`resolver`, where c-ares or the TLS
-library cannot be set up.
+None of this is thrown. What throws is the constructor of the :cpp:class:`resolver`, where c-ares or
+the TLS library cannot be set up, and :cpp:func:`resolver::run` and :cpp:func:`resolver::launch`,
+with ``std::logic_error``, where it is running already.
 
 Addresses
 ---------
@@ -160,16 +211,21 @@ service, with :cpp:member:`params <https_record::params>` saying how to reach it
 parameter the way a zone file has it, like ``alpn=h3,h2``. :doc:`https-records` has more on what
 comes back.
 
+.. _both-at-once:
+
 Addresses and records at once
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 These are two separate questions, and c-ares has no trouble with several of them in flight, so the
-record costs no second round trip:
+records cost no second round trip:
 
 .. literalinclude:: snippets.cpp
    :language: cpp
    :start-after: // [both-at-once]
    :end-before: // [both-at-once-end]
+
+Given the two lookups as they are, ``when_all`` would stop the one for the addresses as soon as the
+other says that there is no record, which is the common case.
 
 Which servers to ask
 --------------------
@@ -226,8 +282,10 @@ DNS over QUIC and DNS over HTTPS
 With :cpp:member:`quic <tls_options::quic>` or :cpp:member:`https <tls_options::https>` as well, the
 queries go over QUIC, on port 853, or as HTTPS requests, on port 443, with the same
 :cpp:member:`hostname <tls_options::hostname>` and :cpp:member:`verify <tls_options::verify>`.
-Both take anyhttp, which a build has with ``-DC_ARES_ASYNC_ANYHTTP=ON``, see :doc:`dns-over-quic`
-and :doc:`dns-over-https`. Without it, a resolver asked for either cannot be made.
+Both take anyhttp, which the library is built with where ``C_ARES_ASYNC_ANYHTTP`` is on, see
+:doc:`dns-over-quic` and :doc:`dns-over-https`, and Corosio's event loop. Without the one or the
+other, a resolver asked for either cannot be made: the constructor throws, with
+``errc::operation_not_supported``.
 
 Decrypting a capture
 ^^^^^^^^^^^^^^^^^^^^
@@ -245,7 +303,7 @@ itself:
 
 The file is created with mode 0600, because whoever can read it can read the traffic, and a
 resolver whose file cannot be written cannot be made. DNS over HTTPS over HTTP/2 or HTTP/1.1 is
-the exception on Corosio, where nothing is logged, see :ref:`keylog`.
+the exception, where nothing is logged, see :ref:`keylog`.
 
 .. _logging:
 
@@ -279,12 +337,36 @@ Cancellation
    <https://github.com/c-ares/c-ares/security/advisories/GHSA-6wfj-rwm7-3542>`__ here. CMake warns
    about it.
 
+With a stop token
+^^^^^^^^^^^^^^^^^
+
+What cancels a lookup is the ``std::stop_token`` of the coroutine that awaits it:
+
+.. literalinclude:: snippets.cpp
+   :language: cpp
+   :start-after: // [stop-token]
+   :end-before: // [stop-token-end]
+
+That is also what Capy's combinators go by, so ``when_any`` and ``when_all`` cancel the lookups in
+the branches that they stop: ``when_any`` once another one has won, and ``when_all`` once another one
+has failed.
+
+``corosio::timeout()`` gives a lookup a deadline. The lookup is cancelled just the same, but what it
+reports in that place is its own code, not :cpp:var:`errors::canceled`:
+
+.. literalinclude:: snippets.cpp
+   :language: cpp
+   :start-after: // [timeout]
+   :end-before: // [timeout-end]
+
+``corosio::timeout()`` needs the event loop of Corosio, and ends the program on any other.
+
 On Asio
 ^^^^^^^
 
-A cancellation of the terminal type does it, which is what ``cancel_after()`` and the awaitable
-operator ``||`` send. A partial or total cancellation alone is ignored. ``cancel_after()`` gives a
-lookup a deadline, and it takes a timer here:
+:cpp:func:`capy_spawn` triggers the stop token on a cancellation of the terminal type, which is what
+``cancel_after()`` and the awaitable operator ``||`` send. A partial or total cancellation alone is
+ignored. ``cancel_after()`` gives a lookup a deadline:
 
 .. literalinclude:: snippets.cpp
    :language: cpp
@@ -298,75 +380,64 @@ A ``cancellation_signal`` does it when told:
    :start-after: // [cancel-signal]
    :end-before: // [cancel-signal-end]
 
-On Corosio
-^^^^^^^^^^
+Lifetime
+--------
 
-What cancels a lookup is the ``std::stop_token`` of the coroutine that awaits it:
+**The resolver goes last of what uses it:** after its :cpp:func:`run() <resolver::run>`, which
+``when_any`` and :cpp:func:`join() <resolver::join>` see to, and before its context. It stays where it
+was made, and can be neither copied nor moved.
 
-.. literalinclude:: snippets.cpp
-   :language: cpp
-   :start-after: // [stop-token]
-   :end-before: // [stop-token-end]
+Stopping :cpp:func:`run() <resolver::run>` fails the lookups that are pending with
+:cpp:var:`errors::canceled`, as there is nothing to complete them otherwise. So does destroying the
+resolver. Either way their coroutines are not resumed from in there but by their executor, so the
+context has to run for them to be.
 
-``corosio::timeout()`` gives it a deadline. The lookup is cancelled just the same, but what it
-reports in that place is its own code, not :cpp:var:`errors::canceled`:
+A context may go with coroutines still suspended on it. That unwinds them: nothing is resumed, their
+frames are destroyed, and with them a resolver that runs under ``when_any``. A resolver that is
+launched is not up to that, see :ref:`event-loop-constraints`.
 
-.. literalinclude:: snippets.cpp
-   :language: cpp
-   :start-after: // [timeout]
-   :end-before: // [timeout-end]
-
-Completion and lifetime
------------------------
-
-**A lookup is not complete until the context ran its handler.** c-ares calls back from inside its
-own functions, in some cases before the initiating function has returned, so the completion is
-never called from there but handed to its executor.
-
-That includes destroying a resolver with lookups pending. They complete with
-:cpp:var:`errors::canceled`, after the destructor has returned, so the context has to run once more
-for them to. On Corosio, a context destroyed instead unwinds them without a result; a lookup that a
-coroutine awaits on a resolver in its own frame is out of its reach, see :ref:`corosio-constraints`.
-
-A resolver stays where it was made, and can be neither copied nor moved. :doc:`design` says what
-happens to what is in flight, and why.
+:doc:`design` says what happens to what is in flight, and why.
 
 Threads
 -------
 
-A resolver is an I/O object like any other of its runtime: **any number of resolvers may be in use
-at the same time, on whichever threads, but each of them is for one thread at a time.**
+A resolver is an I/O object like any other: **any number of resolvers may be in use at the same time,
+on whichever threads, but each of them is for one thread at a time.**
 
-That is about more than the calls a program makes. A resolver also works on its own, whenever one of
-its sockets is ready or its timer expires, and it does so on its executor. On a context that one
-thread runs, nothing more is needed. Where the context runs on several, make the executor of the
-resolver a strand, and use the resolver from inside that strand only:
+That is about more than the calls a program makes. :cpp:func:`run() <resolver::run>` is at work, too,
+whenever a socket is ready or a timeout has passed. On a context that one thread runs, nothing more
+is needed. Where the context runs on several, make the executor of the resolver a strand, and use the
+resolver from inside that strand only:
 
 * **Start the lookups from a coroutine on the strand.** That is where the coroutine resumes, too.
 * **Cancel them from there.** A cancellation calls into the resolver on the thread that sends it:
-  the one that emits the cancellation signal on Asio, the one that requests the stop on Corosio.
-  So it has to come from a timer or a coroutine on the same strand, not from another thread.
+  the one that requests the stop or, on Asio, emits the cancellation signal. So it has to come from
+  a coroutine on the same strand, not from another thread.
 * **Configure the resolver there**, with :cpp:func:`resolver::set_servers`,
   :cpp:func:`resolver::set_local_address` and :cpp:func:`resolver::set_logger`. The logger is called
   from inside the strand.
+* **Run it there**, which :cpp:func:`resolver::launch` does by itself.
 * **Destroy it there**, or once the threads are through. Making it before the threads start is
   fine as well.
 
-On Asio, the strand is the executor of the coroutine, and with it that of the resolver:
-
-.. literalinclude:: snippets.cpp
-   :language: cpp
-   :start-after: // [strand]
-   :end-before: // [strand-end]
-
-On Corosio, the resolver takes a ``capy::strand`` as it is. The :cpp:type:`Executor` there is a
-``capy::any_executor``, which takes no strand, so this is a constructor of its own, see
-:ref:`corosio-constraints`:
+On Corosio, that is a coroutine that is started on a ``capy::strand``. This is ``look_up()`` from
+above, as it is:
 
 .. literalinclude:: snippets.cpp
    :language: cpp
    :start-after: // [strand-corosio]
    :end-before: // [strand-corosio-end]
+
+A resolver that is made anywhere else takes the strand itself. The :cpp:type:`Executor` is a
+``capy::any_executor``, which takes no strand, so that is a constructor of its own, see
+:ref:`event-loop-constraints`.
+
+On Asio, it is a coroutine on a strand just the same:
+
+.. literalinclude:: snippets.cpp
+   :language: cpp
+   :start-after: // [strand]
+   :end-before: // [strand-end]
 
 The other way of putting threads to work needs no strand: a context for every thread, run by that
 thread alone, and a resolver of its own on each.
@@ -379,7 +450,7 @@ all, as `the c-ares documentation <https://linux.die.net/man/3/ares_library_init
 threads of the context included, so the context goes first. On Linux, c-ares does without them, but
 ``main()`` in :src:`example/resolve/main.cpp` calls them all the same.
 
-:src:`test/threads_test.cpp` does all of this, on both runtimes and over UDP as well as TLS: one
+:src:`test/threads_test.cpp` does all of this, on both event loops and over UDP as well as TLS: one
 resolver on a strand of a context that four threads run, with the lookups of eight coroutines in
 flight at once; sixteen resolvers on such a context, each on a strand of its own; and a context per
 thread. The ``tsan`` preset runs it with the thread sanitizer.
@@ -401,20 +472,21 @@ one list. They all run on one thread and only ever switch at a ``co_await``, so 
            ec, endpoints = co_await resolver.resolve(host, "443")
            report(host, ec, endpoints)
 
-   co_await when_all(worker() times concurrency)
+   when_any(resolver.run(), when_all(worker() times concurrency))
 
 Keep in mind that cancelling any of these lookups cancels all of them, which is what a program that
 stops on a signal wants. A worker should ask whether it was cancelled itself rather than go by the
 error of the lookup, as an answer that was on its way when the signal came is a good one, and going
 by that alone it would start on the next name. The real thing is ``resolveAll()`` in
-:src:`example/resolve/main.cpp`, on both runtimes.
+:src:`example/resolve/main.cpp`.
 
 Pseudo code for driving c-ares from an event loop
 -------------------------------------------------
 
 There is nothing a program has to do for this, as it is what the library is for, but it is the
-shortest way to say how it works. c-ares says which sockets it wants watched, the resolver waits for
-them the way the runtime waits for anything, and c-ares is told when one of them is ready:
+shortest way to say how it works. c-ares says which sockets it wants watched,
+:cpp:func:`resolver::run` waits for all of them at once, and c-ares is told when one of them is
+ready:
 
 .. code-block:: text
 
@@ -422,47 +494,41 @@ them the way the runtime waits for anything, and c-ares is told when one of them
    on_socket_state(fd, readable, writable):
        if not readable and not writable:
            forget(fd)                       // about to be closed, and still valid for now
-           return
-       socket = sockets[fd]                 // the first time, starts watching fd
-       socket.want_read = readable
-       socket.want_write = writable
-       arm(socket)
+       else:
+           sockets[fd].want = { readable, writable }
+       wake()                               // there is something else to wait for now
 
-   arm(socket):
-       if socket.want_read and not socket.waiting_read:
-           wait until readable, then on_socket_event(socket, READ)
-       if socket.want_write and not socket.waiting_write:
-           wait until writable, then on_socket_event(socket, WRITE)
+   run():
+       until stopped:
+           waits = [ until woken ]
+           for socket in sockets:
+               for event in what socket, or its TLS handshake, wants:
+                   waits += until socket is ready for event
+           if ares_timeout() says something is in flight:
+               waits += that long
 
-   on_socket_event(socket, event):
-       if c-ares has lost interest in event since:
-           arm(socket)
-           return
-       if handshake of DNS over TLS not finished:
-           advance it, and arm(socket) for what it needs next
-           return
-       ares_process_fds(channel, { socket.fd, event })
-       arm(socket)                          // the callback above only fires on changes
-       update_timeout()
+           winner = co_await when_any(waits)        // stops the others, and waits for them
 
-   update_timeout():
-       if ares_timeout() says nothing is in flight:
-           timer.cancel()
-           return
-       timer.arm(what it says, then:
-           ares_process_fds(channel, no events)
-           update_timeout())
+           if winner is a socket that still wants the event:
+               if its handshake of DNS over TLS is not finished:
+                   advance it
+               else:
+                   ares_process_fds(channel, { socket.fd, event })
+           if winner is the timeout:
+               ares_process_fds(channel, no events)
+
+       ares_cancel(channel)                 // nothing would complete these any more
 
    // c-ares calls this from inside ares_getaddrinfo() or ares_process_fds()
    on_lookup_done(status, result):
-       post(executor, handler(make_ares_error(status), result))   // never from in here
+       post(executor, the coroutine that awaits it)       // never resumed from in here
 
-The real thing is in :src:`include/c_ares_async/impl/resolver.ipp`, and :doc:`design` has the reasons for it.
+The real thing is in :src:`src/resolver.cpp`, and :doc:`design` has the reasons for it.
 
 Examples
 --------
 
-* :src:`example/asio/minimal.cpp` and :src:`example/corosio/minimal.cpp` are the shortest program
-  that resolves a name, once per runtime.
+* :src:`example/corosio/minimal.cpp` and :src:`example/asio/minimal.cpp` are the shortest program
+  that resolves a name, on either event loop.
 * :src:`example/resolve <example/resolve/README.md>` is a command line with all of it: many names at
   once, HTTPS records, DNS over TLS, cancellation.

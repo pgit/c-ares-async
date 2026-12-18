@@ -11,15 +11,14 @@
 #include <c_ares_async/ext/asio/capy_spawn.hpp>
 #include <c_ares_async/ext/asio/io_backend.hpp>
 
+#include <boost/asio/any_io_executor.hpp>
 #include <boost/asio/awaitable.hpp>
 #include <boost/asio/bind_cancellation_slot.hpp>
 #include <boost/asio/cancel_after.hpp>
 #include <boost/asio/cancellation_signal.hpp>
 #include <boost/asio/cancellation_type.hpp>
 #include <boost/asio/co_spawn.hpp>
-#include <boost/asio/deferred.hpp>
 #include <boost/asio/detached.hpp>
-#include <boost/asio/experimental/parallel_group.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/this_coro.hpp>
@@ -28,6 +27,9 @@
 #include <boost/capy/ex/run.hpp>
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/ex/strand.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/when_all.hpp>
+#include <boost/capy/when_any.hpp>
 #include <boost/corosio/io_context.hpp>
 #include <boost/corosio/timeout.hpp>
 
@@ -65,6 +67,29 @@ c_ares_async::Task<void> print_addresses(c_ares_async::resolver& resolver, std::
       std::cout << endpoint.address().to_string() << " port " << endpoint.port() << '\n';
 }
 // [coroutine-end]
+
+// [next-to-run]
+c_ares_async::Task<void> look_up(std::string host)
+{
+   c_ares_async::resolver resolver(co_await boost::capy::this_coro::executor);
+
+   auto work = [&]() -> c_ares_async::IoTask<> {
+      co_await print_addresses(resolver, host);
+      co_return {}; // done, whatever came of it: stops run()
+   };
+
+   co_await boost::capy::when_any(resolver.run(), work());
+}
+// [next-to-run-end]
+
+// [launch]
+c_ares_async::Task<void> look_up_launched(c_ares_async::resolver& resolver, std::string host)
+{
+   resolver.launch();
+   co_await print_addresses(resolver, host);
+   co_await resolver.join();
+}
+// [launch-end]
 
 // [errors]
 c_ares_async::Task<void> say_what_happened(c_ares_async::resolver& resolver, std::string host)
@@ -111,6 +136,33 @@ c_ares_async::Task<void> print_https_records(c_ares_async::resolver& resolver, s
 }
 // [https-records-end]
 
+// [both-at-once]
+c_ares_async::Task<void> addresses_and_records(c_ares_async::resolver& resolver, std::string host)
+{
+   c_ares_async::error_code ec, https_ec;
+   c_ares_async::resolver::results_type endpoints;
+   c_ares_async::resolver::https_results_type records;
+
+   //
+   // Each keeps its error to itself and comes back without one: when_all stops the others over an
+   // error, and stopping one lookup cancels them all.
+   //
+   auto ask_for_addresses = [&]() -> c_ares_async::IoTask<> {
+      std::tie(ec, endpoints) = co_await resolver.resolve(host, "443");
+      co_return {};
+   };
+   auto ask_for_records = [&]() -> c_ares_async::IoTask<> {
+      std::tie(https_ec, records) = co_await resolver.resolve_https(host);
+      co_return {};
+   };
+
+   std::ignore = co_await boost::capy::when_all(ask_for_addresses(), ask_for_records());
+
+   std::cout << host << ": " << endpoints.size() << " endpoint(s), " << records.size()
+             << " record(s)\n";
+}
+// [both-at-once-end]
+
 // [set-servers]
 void use_these_servers(c_ares_async::resolver& resolver)
 {
@@ -135,13 +187,13 @@ void send_from(c_ares_async::resolver& resolver, const c_ares_async::IpAddress& 
 // [local-address-end]
 
 // [dns-over-tls]
-c_ares_async::Task<void> resolve_privately(c_ares_async::Executor executor, std::string host)
+c_ares_async::Task<void> look_up_privately(std::string host)
 {
    c_ares_async::tls_options tls;
    tls.enabled = true;
    tls.hostname = "one.one.one.one"; // what the certificate of the server has to say
 
-   c_ares_async::resolver resolver(executor, tls);
+   c_ares_async::resolver resolver(co_await boost::capy::this_coro::executor, tls);
 
    //
    // c-ares knows its servers by address, so the name above does not tell it where to go. No port
@@ -150,8 +202,12 @@ c_ares_async::Task<void> resolve_privately(c_ares_async::Executor executor, std:
    if (const auto ec = resolver.set_servers("1.1.1.1"))
       co_return;
 
-   const auto [ec, endpoints] = co_await resolver.resolve(host, "443");
-   std::cout << host << ": " << (ec ? ec.message() : "found") << '\n';
+   auto work = [&]() -> c_ares_async::IoTask<> {
+      co_await print_addresses(resolver, host);
+      co_return {};
+   };
+
+   co_await boost::capy::when_any(resolver.run(), work());
 }
 // [dns-over-tls-end]
 
@@ -185,31 +241,22 @@ using c_ares_async::capy_spawn;
 
 using addresses = c_ares_async::results<c_ares_async::resolver::results_type>;
 
-// [token-exception]
-asio::awaitable<void> throws_what_goes_wrong(c_ares_async::resolver& resolver, std::string host)
+// [asio-awaitable]
+asio::awaitable<void> from_asio(std::string host)
 {
    const auto executor = co_await asio::this_coro::executor;
 
-   const auto [ec, endpoints] = co_await capy_spawn(executor)(resolver.resolve(host, "443"));
-   if (ec)
-      throw c_ares_async::system_error(ec, host);
-
-   for (const auto& endpoint : endpoints)
-      std::cout << endpoint.address().to_string() << " port " << endpoint.port() << '\n';
-}
-// [token-exception-end]
-
-// [token-tuple]
-asio::awaitable<void> yields_what_goes_wrong(c_ares_async::resolver& resolver, std::string host)
-{
-   const auto executor = co_await asio::this_coro::executor;
+   c_ares_async::resolver resolver(c_ares_async::make_asio_backend(executor));
+   resolver.launch();
 
    const auto [ec, endpoints] = co_await capy_spawn(executor)(resolver.resolve(host, "443"));
    std::cout << host << ": " << (ec ? ec.message() : "found") << '\n';
-}
-// [token-tuple-end]
 
-// [token-callback]
+   co_await capy_spawn(executor)(resolver.join());
+}
+// [asio-awaitable-end]
+
+// [asio-callback]
 void calls_back(asio::io_context& context, c_ares_async::resolver& resolver, std::string host)
 {
    capy_spawn(context.get_executor())(resolver.resolve(std::move(host), "443"),
@@ -218,25 +265,26 @@ void calls_back(asio::io_context& context, c_ares_async::resolver& resolver, std
                                          std::cout << (ec ? ec.message() : "found") << '\n';
                                       });
 }
-// [token-callback-end]
+// [asio-callback-end]
 
-// [both-at-once]
-asio::awaitable<void> addresses_and_record(c_ares_async::resolver& resolver, std::string host)
+// [asio-task]
+asio::awaitable<void> in_one_go(std::string host)
 {
    const auto executor = co_await asio::this_coro::executor;
 
-   const auto [order, failed, found, https_failed, https_found] =
-      co_await asio::experimental::make_parallel_group(
-         capy_spawn(executor)(resolver.resolve(host, "443"), asio::deferred),
-         capy_spawn(executor)(resolver.resolve_https(host), asio::deferred))
-         .async_wait(asio::experimental::wait_for_all(), asio::use_awaitable);
+   co_await capy_spawn(executor)(
+      [](asio::any_io_executor executor, std::string host) -> c_ares_async::Task<void> {
+         c_ares_async::resolver resolver(c_ares_async::make_asio_backend(std::move(executor)));
 
-   const auto& [ec, endpoints] = found;
-   const auto& [https_ec, records] = https_found;
-   std::cout << host << ": " << endpoints.size() << " endpoint(s), " << records.size()
-             << " record(s)\n";
+         auto work = [&]() -> c_ares_async::IoTask<> {
+            co_await addresses_and_records(resolver, host);
+            co_return {};
+         };
+
+         co_await boost::capy::when_any(resolver.run(), work());
+      }(executor, host));
 }
-// [both-at-once-end]
+// [asio-task-end]
 
 // [cancel-after]
 asio::awaitable<void> gives_up_after_a_while(c_ares_async::resolver& resolver, std::string host)
@@ -318,21 +366,14 @@ c_ares_async::Task<void> times_out(c_ares_async::resolver& resolver)
 }
 // [timeout-end]
 
-//
-// The strand comes from capy::this_coro::executor, a reference into the frame of run_async()'s
-// trampoline, which the resolver's stopped work can outlive. See
-// test/corosio/this_coro_executor.cpp.
-//
 // [strand-corosio]
 void on_many_threads(boost::corosio::io_context& context)
 {
+   //
+   // The executor of the coroutine is the strand, which makes it that of the resolver as well.
+   //
    const auto strand = boost::capy::strand(context.get_executor());
-
-   boost::capy::run_async(strand)([]() -> c_ares_async::Task<void> {
-      auto strand = co_await boost::capy::this_coro::executor;
-      c_ares_async::resolver resolver(strand);
-      co_await print_addresses(resolver, "example.com");
-   }());
+   boost::capy::run_async(strand)(look_up("example.com"));
 }
 // [strand-corosio-end]
 

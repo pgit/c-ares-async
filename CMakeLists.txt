@@ -57,7 +57,7 @@ option(C_ARES_ASYNC_BUILD_DOCS
 option(C_ARES_ASYNC_INSTALL "Generate the install rules of c_ares_async" ${PROJECT_IS_TOP_LEVEL})
 
 #
-# c-ares has no DNS over TLS of its own -- see detail/tls_transport.hpp. Either library will do:
+# c-ares has no DNS over TLS of its own -- see src/tls_transport.hpp. Either library will do:
 # the transport sticks to the OpenSSL API that AWS-LC implements as well, and tells the two apart
 # by the headers it sees. What is chosen here is what the targets link.
 #
@@ -65,7 +65,7 @@ set(C_ARES_ASYNC_TLS "OpenSSL" CACHE STRING "TLS library to link: OpenSSL or AWS
 set_property(CACHE C_ARES_ASYNC_TLS PROPERTY STRINGS OpenSSL AWS-LC)
 
 #
-# c-ares has no DNS over QUIC or DNS over HTTPS either -- see detail/anyhttp_transport.hpp. Those
+# c-ares has no DNS over QUIC or DNS over HTTPS either -- see src/anyhttp_transport.hpp. Those
 # take a QUIC stack and an HTTP client, which are anyhttp's: it is fetched and built as part of this
 # build, for Corosio, and is part of the library then, which nobody sees from the outside. It takes
 # OpenSSL only, and they are there on Corosio's event loop only, not on Asio's.

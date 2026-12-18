@@ -11,12 +11,10 @@ QUIC either; the library takes `anyhttp <https://github.com/pgit/anyhttp>`__'s, 
 QUIC streams next to HTTP/3, on ngtcp2.
 
 It is not there by default. ``-DC_ARES_ASYNC_ANYHTTP=ON`` fetches and builds anyhttp, at the
-commit :src:`CMakeLists.txt` pins -- and with it Capy and Boost.HTTP, which anyhttp's HTTP/1.1 is
-built on, at pins of anyhttp's -- for the runtime that ``C_ARES_ASYNC_API`` chooses, and makes the
-target ``c_ares_async::anyhttp``: ``c_ares_async::asio`` or ``c_ares_async::corosio``, with anyhttp
-and ``C_ARES_ASYNC_ANYHTTP=1``. That brings :doc:`dns-over-https` along as well, with anyhttp's
-HTTP client. A resolver from a translation unit compiled with that takes
-:cpp:member:`tls_options::quic`:
+commit :src:`CMakeLists.txt` pins -- and with it Boost.HTTP, which anyhttp's HTTP/1.1 is built on, at
+a pin of anyhttp's -- and makes it part of the library, which is linked as ever. That brings
+:doc:`dns-over-https` along as well, with anyhttp's HTTP client. A resolver on Corosio's event loop
+then takes :cpp:member:`tls_options::quic`:
 
 .. code-block:: cpp
 
@@ -27,10 +25,10 @@ HTTP client. A resolver from a translation unit compiled with that takes
 
 The rest is what it is for DNS over TLS: the servers move to port 853 where they name none,
 :cpp:member:`tls_options::hostname` is what the certificate is checked against and what goes into
-SNI, and :cpp:member:`tls_options::verify` can turn the check off, for testing. Without
-``C_ARES_ASYNC_ANYHTTP``, :cpp:member:`tls_options::quic` makes the constructor throw
-:cpp:type:`system_error` with ``errc::operation_not_supported`` -- it does not fall back to DNS
-over TLS, or to anything else.
+SNI, and :cpp:member:`tls_options::verify` can turn the check off, for testing. Where the library is
+built without ``C_ARES_ASYNC_ANYHTTP``, or the resolver is on any other event loop than Corosio's,
+:cpp:member:`tls_options::quic` makes the constructor throw :cpp:type:`system_error` with
+``errc::operation_not_supported`` -- it does not fall back to DNS over TLS, or to anything else.
 
 How it is done
 --------------
@@ -39,10 +37,10 @@ DNS over TLS works because c-ares does DNS over TCP and the transport puts TLS u
 stream, see :doc:`dns-over-tls`. QUIC is no byte stream to put under anything, but what goes on
 its streams is what DNS over TCP sends, one message at a time. So c-ares does DNS over TCP here as
 well -- ``ARES_FLAG_USEVC | ARES_FLAG_STAYOPEN`` -- and the transport goes in where the one for
-TLS does, in the socket functions. :src:`include/c_ares_async/detail/anyhttp_transport.hpp` has a
+TLS does, in the socket functions. :src:`src/anyhttp_transport.hpp` has a
 bridge for every socket that c-ares takes for a TCP connection -- the c-ares side of it in
-:src:`include/c_ares_async/detail/anyhttp_bridge.hpp`, which DNS over HTTPS has as well, and the
-QUIC side in :src:`include/c_ares_async/detail/doq_bridge.hpp`:
+:src:`src/anyhttp_bridge.hpp`, which DNS over HTTPS has as well, and the
+QUIC side in :src:`src/doq_bridge.hpp`:
 
 .. code-block:: text
 
@@ -86,58 +84,43 @@ To c-ares, all of this is a TCP connection: its timeouts and retries are the one
 Unlike DNS over TLS, there is no handshake for the resolver to drive -- only the readiness to take
 from the bridge.
 
-The bridge outlives the resolver where it has to: a connection that is still being made, or a
-stream that has not been answered, end on the executor after the resolver has gone. It keeps
-itself alive for that, and does not touch the resolver, or its logger, from the moment c-ares has
-closed the socket.
+What a bridge runs -- a connection that is being made, a stream that waits for its answer -- are
+coroutines, which keep the bridge alive and run in a scope of the transport's. When
+:cpp:func:`resolver::run` is stopped, it ends the connections and waits for that scope, so there is
+nothing left of them once it is through, and nothing that could outlive the resolver. The bridge
+does not touch the resolver's logger from the moment it is stopped.
 
-The bridge is written once, for both runtimes. What it does on the runtime goes through anyhttp's
-runtime layer, which it is only ever compiled with: ``launch()`` to start its coroutines,
-``run_later()`` to complete the resolver's waits, and ``when_either()`` with an ``Event`` to give up
-a connection that is still being made when c-ares closes the socket.
+What the bridge does on the event loop goes through anyhttp's runtime layer: ``Scope::launch()`` to
+start its coroutines, ``run_later()`` to complete the resolver's waits, and ``when_either()`` with an
+``Event`` to give up a connection that is still being made when c-ares closes the socket. Each
+coroutine yields before it does anything else. The connection is started from c-ares'
+``aconnect()``, and the stream of a query from its ``asendto()``, neither of which is where they
+should run.
 
-On Corosio
-----------
+Building it
+-----------
 
-anyhttp is built for one runtime, and here that is the one of the build:
-``-DC_ARES_ASYNC_API=COROSIO -DC_ARES_ASYNC_ANYHTTP=ON`` builds it for Corosio, and makes
-``c_ares_async::anyhttp`` from ``c_ares_async::corosio``. The ``anyhttp-corosio`` preset does that,
-in ``build-anyhttp-corosio/``:
+The ``anyhttp`` preset has it, in ``build-anyhttp/``:
 
 .. code-block:: bash
 
-   cmake --preset anyhttp-corosio
-   cmake --build --preset anyhttp-corosio
-   ctest --preset anyhttp-corosio
+   cmake --preset anyhttp
+   cmake --build --preset anyhttp
+   ctest --preset anyhttp
 
-* **OpenSSL, 3.5 or later.** anyhttp's Corosio build has Corosio's ``openssl_stream``, which uses an
-  API that AWS-LC does not have, and ngtcp2 needs the QUIC API of OpenSSL 3.5. The configure stops
-  where ``C_ARES_ASYNC_TLS`` is ``AWS-LC``.
+* **OpenSSL, 3.5 or later.** anyhttp on Corosio has Corosio's ``openssl_stream``, which uses an API
+  that AWS-LC does not have, and ngtcp2 needs the QUIC API of OpenSSL 3.5. The configure stops where
+  ``C_ARES_ASYNC_TLS`` is ``AWS-LC``.
 * **Capy and Corosio at anyhttp's pins.** This library declares them before anyhttp does, so
   anyhttp is built on the ones :src:`CMakeLists.txt` pins -- which are the commits that anyhttp
   pins itself, at the commit it is pinned at. Moving one pin means moving the others with it.
 * **An anyhttp of the program's own.** Where ``anyhttp::anyhttp`` is there already when this
   library is configured, it is used as it is, with the Capy and Corosio it was built on. It has to
-  be built for the runtime of ``C_ARES_ASYNC_API``: the configure says so where ``ANYHTTP_API``
-  tells, and :src:`include/c_ares_async/detail/anyhttp_transport.hpp` stops the compile where it
-  does not.
-* **Each coroutine of the bridge yields first.** ``launch()`` starts a coroutine from the
-  executor's queue on Asio, as ``co_spawn()`` does, and right away on Corosio, where the caller is
-  on the executor already. The connection is started from c-ares' ``aconnect()``, and the stream
-  of a query from its ``asendto()``, neither of which is where they should run.
-* **No Asio.** ``c_ares_async::anyhttp`` brings none of it along, as ``c_ares_async::corosio`` does
-  not: anyhttp's public headers have nothing of Asio on Corosio, and the bridges include nothing
-  else of anyhttp's -- ``runtime.hpp`` and ``quic.hpp``, and ``client.hpp`` and ``session.hpp``
-  for DNS over HTTPS. The address that c-ares binds a socket to is made into an endpoint the way the
-  event loop makes every other one, not with anyhttp's ``io::from_sockaddr()``, which is in
-  ``anyhttp/net.hpp`` -- along with Asio's buffers, which anyhttp keeps for its own protocol code.
-  So a program that names nothing of Asio compiles nothing of it. The ``headers.self_contained``
-  test of a COROSIO build compiles each header on its own, and stops at the one that brings Asio
-  along.
+  be built for Corosio: the configure says so where ``ANYHTTP_API`` tells, and
+  :src:`src/anyhttp_transport.hpp` stops the compile where it does not.
 
 In the tests, anyhttp's server for DoQ runs on the resolver's ``corosio::io_context``, and the rest
-of the fake DNS server on Asio's, as for the other tests of a COROSIO build: both are stepped from
-the thread the test runs on.
+of the fake DNS server on Asio's, see :doc:`event-loops`.
 
 What anyhttp needed
 -------------------
@@ -167,21 +150,18 @@ Nor could the client be told where to send from, which c-ares has an address for
 text, and ``quic::Config::local_port``, which the bridge fills in from where c-ares binds its
 socket.
 
-The pin is at the merge of `anyhttp#62 <https://github.com/pgit/anyhttp/pull/62>`__, for the tests
-of DNS over HTTPS, see :doc:`dns-over-https`. It comes after anyhttp#61, `anyhttp#59
-<https://github.com/pgit/anyhttp/pull/59>`__, anyhttp#56, anyhttp#55 and `anyhttp#51
-<https://github.com/pgit/anyhttp/pull/51>`__: that one moved anyhttp's Capy and Corosio to the
-commits this library pins.
+Nor could any of it be waited for, which :cpp:func:`resolver::run` has to do before it is through.
+`anyhttp#74 <https://github.com/pgit/anyhttp/pull/74>`__ has a connection join what it runs in the
+background. The comments in :src:`CMakeLists.txt` say what else the pin is after.
 
 What is not there
 -----------------
 
-* **Installing.** ``c_ares_async::anyhttp`` is not installed, as anyhttp is built as part of this
-  build and not installed with it.
-* **One program, one choice.** The resolver is the same object with and without
-  ``C_ARES_ASYNC_ANYHTTP``, but its constructor is not: the translation units of a program have to
-  agree on the macro, which is what linking ``c_ares_async::anyhttp`` wherever it uses a resolver
-  does.
+* **Asio's event loop.** anyhttp makes its sockets and timers itself, and is built for one runtime,
+  which is Corosio here. It would take a backend like :cpp:class:`io_backend`, see
+  :doc:`event-loops`.
+* **Installing.** A build with ``C_ARES_ASYNC_ANYHTTP`` has no install rules, as anyhttp is not
+  installed and a static library does not have it in it.
 * **Padding.** Section 5.4 recommends padding the messages (RFC 8467), and c-ares does not pad.
 * **0-RTT and session resumption,** which anyhttp's client does not do: every connection is a full
   handshake, which ``ARES_FLAG_STAYOPEN`` keeps to one per server, until the connection idles out
