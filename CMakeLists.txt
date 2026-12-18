@@ -142,12 +142,12 @@ elseif (C_ARES_ASYNC_API STREQUAL "COROSIO")
         FetchContent_Declare(
             capy
             GIT_REPOSITORY https://github.com/cppalliance/capy.git
-            GIT_TAG e889acc0639ac0628c516f9b86751877c79f8401
+            GIT_TAG 41298876bbe8f520ede7f9f7170ff239a92d8b72
             EXCLUDE_FROM_ALL)
         FetchContent_Declare(
             corosio
             GIT_REPOSITORY https://github.com/cppalliance/corosio.git
-            GIT_TAG 99f70fa6d08ae14fb893aafc9064e2b5cbaa5ab8
+            GIT_TAG c54007a0e6f075d73bdd65772ffe2b9aba614ff4
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(capy corosio)
         c_ares_async_skip_compile_commands("${capy_SOURCE_DIR}")
@@ -188,12 +188,12 @@ else()
 endif()
 
 #
-# anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: for now at the tip of
-# its branch tls-teardown-truncated (https://github.com/pgit/anyhttp/pull/75), not merged yet, where
-# an HTTP/1.1 connection whose peer answers the close_notify with a FIN alone ends without a warning.
-# It is on top of join-background-work, not merged either, which has Server, Session and
-# quic::Connection join what they run in the background (https://github.com/pgit/anyhttp/issues/73),
-# on the Capy and Corosio pinned above. Before that, the merge of
+# anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: at the merge of
+# https://github.com/pgit/anyhttp/pull/77, which moved its Capy and Corosio to their develop tips of
+# 2026-12-17, the ones pinned above. https://github.com/pgit/anyhttp/pull/76 before that has an
+# HTTP/1.1 connection whose peer answers the close_notify with a FIN alone end without a warning,
+# and https://github.com/pgit/anyhttp/pull/74 has Server, Session and quic::Connection join what they
+# run in the background (https://github.com/pgit/anyhttp/issues/73). Before that, the merge of
 # https://github.com/pgit/anyhttp/pull/67 moved its Capy and Corosio to the pins of 2026-12-04.
 # https://github.com/pgit/anyhttp/pull/66 before that has a submit() over HTTP/3 wait for the server
 # to allow another stream where nothing of the session is held any more -- DNS over HTTPS on HTTP/3
@@ -238,7 +238,7 @@ if (C_ARES_ASYNC_ANYHTTP)
         FetchContent_Declare(
             anyhttp
             GIT_REPOSITORY https://github.com/pgit/anyhttp.git
-            GIT_TAG 1487c9c6e388db13f7f77358e1187a879aefd7df
+            GIT_TAG c03220c4ccd4d4a9e3446eb9f9ff78d839046698
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
         c_ares_async_skip_compile_commands("${anyhttp_SOURCE_DIR}")
