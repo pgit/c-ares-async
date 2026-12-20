@@ -19,8 +19,7 @@
 //
 // Under NDEBUG this is plain run() and prints nothing.
 //
-// A template only because runtime.hpp is what knows the event loop: it includes this, not the
-// other way round.
+// A template, as the io_context of Corosio and that of Asio both have what it takes.
 //
 template <typename Context>
 std::size_t run(Context& context)

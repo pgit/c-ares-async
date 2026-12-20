@@ -13,6 +13,6 @@ if (TARGET c_ares_async::asio)
 endif()
 
 #
-# The command line, which is on Corosio.
+# The command line, once on Corosio and once on Asio as well.
 #
 add_subdirectory(resolve)

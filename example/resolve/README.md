@@ -9,9 +9,29 @@ should print the same addresses -- only the c-ares path also looks up the HTTPS 
 `getaddrinfo()` answers with addresses and nothing else.
 
 It is built along with the library where Boost.ProgramOptions and spdlog are found, as
-`build/example/resolve/resolve`. What it needs of its event loop -- the loop itself, the signal
-handling, the workers of `--concurrency`, the resolver behind `--native` -- is in
-[`runtime.hpp`](runtime.hpp).
+`build/example/resolve/resolve`. [`../corosio/resolve.cpp`](../corosio/resolve.cpp) is the program.
+The command line is in [`config.cpp`](config.cpp) and the output in [`report.cpp`](report.cpp),
+neither of which knows an event loop.
+
+## On Asio
+
+`resolve_asio`, which is next to it wherever there is Boost for the bridge, is the same for a
+program that is Asio's: [`../asio/resolve.cpp`](../asio/resolve.cpp) has an `asio::io_context`,
+coroutines that are `asio::awaitable`, and a resolver that it reaches through `make_asio_backend()`
+and `capy_spawn()`. It takes the same options and prints the same, but for this:
+
+* `--native` is Asio's resolver.
+* `--doq` and `--doh` are turned down, as the library has them on Corosio only.
+
+Asio can write down every handler it runs, which the `asio-tracking` preset turns on. That goes to
+stderr, and tells nothing about `resolve`, which has no handlers of Asio's:
+
+```sh
+$ cmake --preset asio-tracking && cmake --build --preset asio-tracking
+$ build-asio-tracking/example/resolve/resolve_asio --dot --server one.one.one.one www.google.com 2>trace.log
+```
+
+Everything from here on is about `resolve`.
 
 ## Running
 

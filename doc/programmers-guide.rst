@@ -448,7 +448,7 @@ resolver's, which calls neither: ``ares_library_init()`` once before any other c
 before the program starts any other thread, and ``ares_library_cleanup()`` once it has ended them
 all, as `the c-ares documentation <https://linux.die.net/man/3/ares_library_init>`__ says -- the
 threads of the context included, so the context goes first. On Linux, c-ares does without them, but
-``main()`` in :src:`example/resolve/main.cpp` calls them all the same.
+``main()`` in :src:`example/corosio/resolve.cpp` calls them all the same.
 
 :src:`test/threads_test.cpp` does all of this, on both event loops and over UDP as well as TLS: one
 resolver on a strand of a context that four threads run, with the lookups of eight coroutines in
@@ -478,7 +478,7 @@ Keep in mind that cancelling any of these lookups cancels all of them, which is 
 stops on a signal wants. A worker should ask whether it was cancelled itself rather than go by the
 error of the lookup, as an answer that was on its way when the signal came is a good one, and going
 by that alone it would start on the next name. The real thing is ``resolveAll()`` in
-:src:`example/resolve/main.cpp`.
+:src:`example/corosio/resolve.cpp`, and on Asio in :src:`example/asio/resolve.cpp`.
 
 Pseudo code for driving c-ares from an event loop
 -------------------------------------------------
@@ -530,5 +530,5 @@ Examples
 
 * :src:`example/corosio/minimal.cpp` and :src:`example/asio/minimal.cpp` are the shortest program
   that resolves a name, on either event loop.
-* :src:`example/resolve <example/resolve/README.md>` is a command line with all of it: many names at
-  once, HTTPS records, DNS over TLS, cancellation.
+* :src:`example/resolve <example/resolve/README.md>` is a command line with all of it, on either
+  event loop as well: many names at once, HTTPS records, DNS over TLS, cancellation.

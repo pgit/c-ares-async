@@ -112,8 +112,8 @@ asio::awaitable<void> lookup(std::string host)
 
 [`example/corosio/minimal.cpp`](example/corosio/minimal.cpp) and
 [`example/asio/minimal.cpp`](example/asio/minimal.cpp) are these two, and
-[`example/resolve`](example/resolve) is a command line with everything else: many names at once,
-HTTPS records, DNS over TLS, cancellation.
+[`example/resolve`](example/resolve) is a command line with everything else, on either event loop
+as well: many names at once, HTTPS records, DNS over TLS, cancellation.
 
 ## Requirements
 
