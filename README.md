@@ -1,13 +1,16 @@
-# c-ares-async
 [![CI](https://github.com/pgit/c-ares-async/actions/workflows/ci.yml/badge.svg)](https://github.com/pgit/c-ares-async/actions/workflows/ci.yml)
 [![Documentation](https://img.shields.io/badge/documentation-read-blue)](https://pgit.github.io/c-ares-async/)
+
+# c-ares-async
 
 A small, header-only wrapper around the [c-ares](https://c-ares.org/) DNS library that makes its
 lookups asynchronous operations, using either
 [Asio](https://www.boost.org/doc/libs/release/doc/html/boost_asio.html) or
 [Corosio](https://github.com/cppalliance/corosio) as the async runtime.
 
-**THIS REPOSITORY IS PURELY EXPERIMENTAL**
+> [!WARNING]
+> This repository is purely experimental. It is not meant for production use, and anything in it
+> can change or break at any time, without notice.
 
 Asio's own `ip::tcp::resolver` runs `getaddrinfo()` on an internal thread: one lookup at a time,
 blocking, and with addresses for an answer and nothing else. `c_ares_async::resolver` has c-ares do
