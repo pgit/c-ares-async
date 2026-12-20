@@ -13,7 +13,8 @@
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/build-${presetName}",
             "environment": {
-                "C_ARES_ASYNC_SANITIZER_FLAGS": ""
+                "C_ARES_ASYNC_SANITIZER_FLAGS": "",
+                "C_ARES_ASYNC_ASIO_FLAGS": ""
             },
             "cacheVariables": {
                 "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
@@ -27,7 +28,7 @@
             "cacheVariables": {
                 "CMAKE_CXX_COMPILER": "clang++",
                 "CMAKE_PREFIX_PATH": "/opt/libc++",
-                "CMAKE_CXX_FLAGS": "-stdlib=libc++ -Wall -Wextra -Wno-missing-designated-field-initializers $env{C_ARES_ASYNC_SANITIZER_FLAGS}"
+                "CMAKE_CXX_FLAGS": "-stdlib=libc++ -Wall -Wextra -Wno-missing-designated-field-initializers $env{C_ARES_ASYNC_SANITIZER_FLAGS} $env{C_ARES_ASYNC_ASIO_FLAGS}"
             }
         },
         {
@@ -36,7 +37,7 @@
             "description": "GCC and its own standard library, with the Boost, spdlog and GoogleTest that the devcontainer has built with that in /usr/local",
             "cacheVariables": {
                 "CMAKE_CXX_COMPILER": "g++",
-                "CMAKE_CXX_FLAGS": "-Wall -Wextra -Wno-missing-field-initializers $env{C_ARES_ASYNC_SANITIZER_FLAGS}"
+                "CMAKE_CXX_FLAGS": "-Wall -Wextra -Wno-missing-field-initializers $env{C_ARES_ASYNC_SANITIZER_FLAGS} $env{C_ARES_ASYNC_ASIO_FLAGS}"
             }
         },
         {
@@ -105,6 +106,15 @@
             "description": "The tests with the resolver on Asio's event loop instead of Corosio's. The library is the same",
             "cacheVariables": {
                 "C_ARES_ASYNC_TEST_EVENT_LOOP": "ASIO"
+            }
+        },
+        {
+            "name": "with-asio-tracking",
+            "hidden": true,
+            "description": "As with-asio, with Asio's handler tracking, which writes a line to stderr for every step of a handler",
+            "inherits": "with-asio",
+            "environment": {
+                "C_ARES_ASYNC_ASIO_FLAGS": "-DBOOST_ASIO_ENABLE_HANDLER_TRACKING"
             }
         },
         {
@@ -278,6 +288,18 @@
             ]
         },
         {
+            "name": "asio-tracking",
+            "displayName": "Asio, handler tracking",
+            "description": "As asio, with Asio's handler tracking on stderr",
+            "inherits": [
+                "with-asio-tracking",
+                "with-debug",
+                "with-clang",
+                "with-aws-lc",
+                "base"
+            ]
+        },
+        {
             "name": "asio-release",
             "displayName": "Asio, Release",
             "description": "As release, with the tests on Asio's event loop",
@@ -400,6 +422,10 @@
             "configurePreset": "asio"
         },
         {
+            "name": "asio-tracking",
+            "configurePreset": "asio-tracking"
+        },
+        {
             "name": "asio-release",
             "configurePreset": "asio-release"
         },
@@ -501,6 +527,11 @@
         {
             "name": "asio",
             "configurePreset": "asio",
+            "inherits": "base"
+        },
+        {
+            "name": "asio-tracking",
+            "configurePreset": "asio-tracking",
             "inherits": "base"
         },
         {
