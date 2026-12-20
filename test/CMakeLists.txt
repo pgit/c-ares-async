@@ -91,9 +91,9 @@ set_target_properties(c_ares_async_test_shared_library PROPERTIES CXX_VISIBILITY
 target_link_libraries(c_ares_async_tests PRIVATE c_ares_async_test_shared_library)
 
 #
-# Why a resolver on Corosio is given its executor rather than what capy::this_coro::executor
-# yields, with Capy and Corosio alone -- and the same on Asio, with Asio alone. The Corosio one
-# reads freed memory, which only AddressSanitizer is sure to tell, so they are built with the tests
+# What happens to work that is started on what capy::this_coro::executor yields and not waited for,
+# and what to do instead, with Capy and Corosio alone -- and the same on Asio, with Asio alone. The
+# Corosio one ends with a case that reads freed memory, on purpose. So they are built with the tests
 # to keep them compiling, and run by hand. See the sources.
 #
 add_executable(c_ares_async_test_this_coro_executor corosio/this_coro_executor.cpp)
