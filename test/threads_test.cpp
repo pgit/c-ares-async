@@ -31,6 +31,11 @@
 #include <boost/corosio/ip_address.hpp>
 
 #include <boost/asio/io_context.hpp>
+#include <boost/asio/post.hpp>
+
+#if C_ARES_ASYNC_ANYHTTP
+#include <anyhttp/ext/asio/executor.hpp>
+#endif
 
 #include <gtest/gtest.h>
 
@@ -204,7 +209,9 @@ Task<tally> next_to_run(c_ares_async::resolver& resolver, Task<tally> lookups)
 
 //
 // The DNS server has a context and a thread of its own, and is asked over UDP or over TLS,
-// whichever the test is for.
+// whichever the test is for -- or over QUIC or HTTPS, where the library has them. Those are
+// anyhttp's server, which is on the server's context as well, which is Asio's: through anyhttp's
+// asio_executor, whichever loop the resolvers are on.
 //
 class Threads : public testing::TestWithParam<transport>
 {
@@ -221,18 +228,33 @@ protected:
       // Without verifying the server's certificate, which would take a trust store of its own:
       // what is to be seen here is the TLS sessions of many sockets on many threads.
       //
-      if (GetParam() == transport::tls)
+      static const auto certificate = make_test_certificate("dns.example.test");
+      servers = server.address();
+      switch (GetParam())
       {
-         static const auto certificate = make_test_certificate("dns.example.test");
+      case transport::tls:
          server.use_tls(certificate);
          tls = {.enabled = true, .verify = false};
+         break;
+#if C_ARES_ASYNC_ANYHTTP
+      case transport::quic:
+         server.use_quic(anyhttp::asio_executor(server_context.get_executor()), certificate);
+         tls = {.enabled = true, .quic = true, .verify = false};
+         servers = server.quic_address();
+         break;
+      case transport::https:
+         server.use_https(anyhttp::asio_executor(server_context.get_executor()), certificate);
+         tls = {.enabled = true, .https = true, .verify = false};
+         servers = server.https_address();
+         break;
+#endif
+      default:
+         break;
       }
 
       //
       // Nothing may be asked of the server once its thread runs, as that would race it.
-      //
-      servers = server.address();
-      server_thread = std::thread([this] { server_context.run(); });
+      server_thread = std::thread([this] { server_context.run_for(std::chrono::seconds(60)); });
    }
 
    void TearDown() override { stop_server(); }
@@ -240,11 +262,24 @@ protected:
    //
    // Stops the server's thread, after which the server can be asked what it was asked.
    //
+   // anyhttp's side of it is shut down instead, on its own thread, and the context left to run
+   // out of work: stopped with QUIC connections that are still closing, it would not free what
+   // anyhttp holds on to, see quic_test.cpp.
+   //
    void stop_server()
    {
-      server_context.stop();
-      if (server_thread.joinable())
-         server_thread.join();
+      if (!server_thread.joinable())
+         return;
+
+#if C_ARES_ASYNC_ANYHTTP
+      if (GetParam() == transport::quic || GetParam() == transport::https)
+         boost::asio::post(server_context, [this] { server.shutdown(); });
+      else
+#endif
+         server_context.stop();
+
+      server_thread.join();
+      EXPECT_TRUE(server_context.stopped()) << "the server was still running after 60s";
    }
 
    //
@@ -304,9 +339,25 @@ protected:
    std::thread server_thread;
 };
 
-INSTANTIATE_TEST_SUITE_P(Transports, Threads, testing::Values(transport::udp, transport::tls),
+INSTANTIATE_TEST_SUITE_P(Transports, Threads,
+                         testing::Values(transport::udp, transport::tls
+#if C_ARES_ASYNC_ANYHTTP
+                                         ,
+                                         transport::quic, transport::https
+#endif
+                                         ),
                          [](const testing::TestParamInfo<transport>& info) {
-                            return info.param == transport::tls ? "OverTls" : "OverUdp";
+                            switch (info.param)
+                            {
+                            case transport::tls:
+                               return "OverTls";
+                            case transport::quic:
+                               return "OverQuic";
+                            case transport::https:
+                               return "OverHttps";
+                            default:
+                               return "OverUdp";
+                            }
                          });
 
 // --------------------------------------------------------------------------------------------------
