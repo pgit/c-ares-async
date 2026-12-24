@@ -4,7 +4,8 @@
 //
 // DNS over QUIC (RFC 9250) and DNS over HTTPS (RFC 8484) for c-ares, with anyhttp. Only part of
 // the library where it is built with C_ARES_ASYNC_ANYHTTP, and on Corosio's event loop only:
-// anyhttp makes its own sockets and timers, and has no io_backend to make them with.
+// anyhttp makes its own sockets and timers, on the event loop of the executor it is given, and the
+// resolver's is one it knows only for Corosio's io_context.
 //
 // c-ares has DNS over TCP, which is length-prefixed messages on a byte stream. DoQ is the same
 // messages with the same prefix, one on each QUIC stream of its own (RFC 9250, section 4.2), and
@@ -45,10 +46,6 @@
 #include <c_ares_async/types.hpp>
 
 #include <anyhttp/runtime.hpp>
-
-#if !ANYHTTP_COROSIO
-#error "c_ares_async takes an anyhttp that is built for Corosio"
-#endif
 
 #include <ares.h>
 

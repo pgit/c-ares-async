@@ -109,10 +109,11 @@ nothing of it.
 DNS over QUIC and DNS over HTTPS
 --------------------------------
 
-These are anyhttp's, which makes its sockets and timers itself, and is built for Corosio here. So
+These are anyhttp's, which makes its sockets and timers itself, on the event loop of the executor
+it is given. The resolver gives it its own, which anyhttp knows only for Corosio's ``io_context``. So
 they are there for a resolver on Corosio's event loop only. On any other, the constructor throws
-:cpp:type:`system_error` with ``errc::operation_not_supported``. That is to change once anyhttp has a
-backend like this one.
+:cpp:type:`system_error` with ``errc::operation_not_supported``. anyhttp has a backend for Asio's
+event loop now, as this library does: that is to change once the one can hand the other over.
 
 The tests
 ---------

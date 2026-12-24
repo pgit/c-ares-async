@@ -439,7 +439,9 @@ resolver::impl::impl(std::unique_ptr<io_backend> backend, const tls_options& tls
       {
 #if C_ARES_ASYNC_ANYHTTP
          //
-         // anyhttp makes its sockets and timers itself, and is built for Corosio.
+         // anyhttp makes its sockets and timers itself, on the event loop of the executor it is
+         // given, which it knows only for Corosio's io_context: c-ares-async's backend for Asio
+         // has nothing to hand it yet.
          //
          if (!m_executor.context().template target<boost::corosio::io_context>())
             throw system_error(make_error_code(errc::operation_not_supported),

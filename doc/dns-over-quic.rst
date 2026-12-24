@@ -117,8 +117,8 @@ The ``anyhttp`` preset has it, in ``build-anyhttp/``, and there are ``anyhttp-re
   pins itself, at the commit it is pinned at. Moving one pin means moving the others with it.
 * **An anyhttp of the program's own.** Where ``anyhttp::anyhttp`` is there already when this
   library is configured, it is used as it is, with the Capy and Corosio it was built on. It has to
-  be built for Corosio: the configure says so where ``ANYHTTP_API`` tells, and
-  :src:`src/anyhttp_transport.hpp` stops the compile where it does not.
+  be one from the commit :src:`CMakeLists.txt` pins on, where anyhttp has Corosio as its only
+  runtime.
 
 In the tests, anyhttp's server for DoQ runs on the resolver's ``corosio::io_context``, and the rest
 of the fake DNS server on Asio's, see :doc:`event-loops`.

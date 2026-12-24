@@ -183,8 +183,12 @@ endif()
 
 #
 # anyhttp, for its QUIC and its HTTP client. Pinned, as Capy and Corosio are: at the merge of
-# https://github.com/pgit/anyhttp/pull/77, which moved its Capy and Corosio to their develop tips of
-# 2026-12-17, the ones pinned above. https://github.com/pgit/anyhttp/pull/76 before that has an
+# https://github.com/pgit/anyhttp/pull/82. https://github.com/pgit/anyhttp/pull/78,
+# https://github.com/pgit/anyhttp/pull/79 and https://github.com/pgit/anyhttp/pull/80 before that
+# made it Corosio's only: its sockets and timers come from an io_backend, it has one for Asio's event
+# loop, and the ASIO runtime is gone. Its Capy and Corosio are still those of
+# https://github.com/pgit/anyhttp/pull/77, which moved them to their develop tips of 2026-12-17, the
+# ones pinned above. https://github.com/pgit/anyhttp/pull/76 before that has an
 # HTTP/1.1 connection whose peer answers the close_notify with a FIN alone end without a warning,
 # and https://github.com/pgit/anyhttp/pull/74 has Server, Session and quic::Connection join what they
 # run in the background (https://github.com/pgit/anyhttp/issues/73). Before that, the merge of
@@ -203,12 +207,11 @@ endif()
 # and Corosio to the pins above, and https://github.com/pgit/anyhttp/pull/50 is what DNS over QUIC
 # needs of quic::connect() -- connecting to an address while verifying the certificate for a name
 # given apart from it, and not verifying at all. It fetches Capy and Boost.HTTP in turn, which its
-# HTTP/1.1 is built on, and on Corosio Corosio, at pins of its own where nobody has declared them
-# before. As a subproject it is the library and nothing else -- no tests, no programs, no install
-# rules.
+# HTTP/1.1 is built on, and Corosio, at pins of its own where nobody has declared them before. As a
+# subproject it is the library and nothing else -- no tests, no programs, no install rules.
 #
-# anyhttp is built for one runtime, which has to be Corosio. Where whoever brought this in has made
-# anyhttp::anyhttp already, it is theirs, and src/anyhttp_transport.hpp checks that as well.
+# Where whoever brought this in has made anyhttp::anyhttp already, it is theirs, and has to be one
+# from the commit pinned here on.
 #
 if (C_ARES_ASYNC_ANYHTTP)
     #
@@ -222,19 +225,15 @@ if (C_ARES_ASYNC_ANYHTTP)
 
     if (NOT TARGET anyhttp::anyhttp)
         include(FetchContent)
-        set(ANYHTTP_API "COROSIO" CACHE STRING "" FORCE)
         # the very same TLS library, which ngtcp2's crypto backend has to agree with
         set(TLS_LIBRARY "${C_ARES_ASYNC_TLS}" CACHE STRING "" FORCE)
         FetchContent_Declare(
             anyhttp
             GIT_REPOSITORY https://github.com/pgit/anyhttp.git
-            GIT_TAG c03220c4ccd4d4a9e3446eb9f9ff78d839046698
+            GIT_TAG f6d4be87f482d9914811b7f5d860e3efc4eba13d
             EXCLUDE_FROM_ALL)
         FetchContent_MakeAvailable(anyhttp)
         c_ares_async_skip_compile_commands("${anyhttp_SOURCE_DIR}")
-    elseif (DEFINED ANYHTTP_API AND NOT ANYHTTP_API STREQUAL "COROSIO")
-        message(FATAL_ERROR "anyhttp::anyhttp is built for ANYHTTP_API=${ANYHTTP_API}, and "
-                            "C_ARES_ASYNC_ANYHTTP needs it for COROSIO")
     endif()
 endif()
 
