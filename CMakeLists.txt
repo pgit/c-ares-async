@@ -75,8 +75,8 @@ set_property(CACHE C_ARES_ASYNC_TLS PROPERTY STRINGS OpenSSL AWS-LC)
 #
 # c-ares has no DNS over QUIC or DNS over HTTPS either -- see src/anyhttp_transport.hpp. Those
 # take a QUIC stack and an HTTP client, which are anyhttp's: it is fetched and built as part of this
-# build, for Corosio, and is part of the library then, which nobody sees from the outside. It takes
-# OpenSSL only, and they are there on Corosio's event loop only, not on Asio's.
+# build, and is part of the library then, which nobody sees from the outside. It takes OpenSSL
+# only, and they are there on Corosio's event loop and on Asio's, see src/anyhttp_transport.cpp.
 #
 option(C_ARES_ASYNC_ANYHTTP
        "Build DNS over QUIC (RFC 9250) and DNS over HTTPS (RFC 8484) in, with anyhttp"

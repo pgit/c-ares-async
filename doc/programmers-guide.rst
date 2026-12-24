@@ -283,8 +283,8 @@ With :cpp:member:`quic <tls_options::quic>` or :cpp:member:`https <tls_options::
 queries go over QUIC, on port 853, or as HTTPS requests, on port 443, with the same
 :cpp:member:`hostname <tls_options::hostname>` and :cpp:member:`verify <tls_options::verify>`.
 Both take anyhttp, which the library is built with where ``C_ARES_ASYNC_ANYHTTP`` is on, see
-:doc:`dns-over-quic` and :doc:`dns-over-https`, and Corosio's event loop. Without the one or the
-other, a resolver asked for either cannot be made: the constructor throws, with
+:doc:`dns-over-quic` and :doc:`dns-over-https`, and Corosio's event loop or Asio's. Without the
+one or the other, a resolver asked for either cannot be made: the constructor throws, with
 ``errc::operation_not_supported``.
 
 Decrypting a capture

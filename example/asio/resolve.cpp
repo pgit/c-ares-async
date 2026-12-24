@@ -8,7 +8,7 @@
 // lookup.
 //
 // With --native, the resolver of Asio itself is used instead of c-ares. DNS over QUIC and DNS over
-// HTTPS are there on Corosio only.
+// HTTPS are there as well, where the library is built with them, on Asio's event loop too.
 //
 #include "resolve/config.hpp"
 #include "resolve/report.hpp"
@@ -350,13 +350,6 @@ int main(int argc, char* argv[])
    const auto config = parseConfig(argc, argv, native);
    if (!config)
       return config.error();
-
-   if (config->tls.quic || config->tls.https)
-   {
-      std::cerr << (config->tls.quic ? "--doq" : "--doh")
-                << " is not supported on Asio's event loop, only by 'resolve'\n";
-      return EXIT_FAILURE;
-   }
 
    setupLogging(*config);
 

@@ -13,8 +13,8 @@ QUIC streams next to HTTP/3, on ngtcp2.
 It is not there by default. ``-DC_ARES_ASYNC_ANYHTTP=ON`` fetches and builds anyhttp, at the
 commit :src:`CMakeLists.txt` pins -- and with it Boost.HTTP, which anyhttp's HTTP/1.1 is built on, at
 a pin of anyhttp's -- and makes it part of the library, which is linked as ever. That brings
-:doc:`dns-over-https` along as well, with anyhttp's HTTP client. A resolver on Corosio's event loop
-then takes :cpp:member:`tls_options::quic`:
+:doc:`dns-over-https` along as well, with anyhttp's HTTP client. A resolver on Corosio's event loop,
+or on Asio's, then takes :cpp:member:`tls_options::quic`:
 
 .. code-block:: cpp
 
@@ -26,7 +26,8 @@ then takes :cpp:member:`tls_options::quic`:
 The rest is what it is for DNS over TLS: the servers move to port 853 where they name none,
 :cpp:member:`tls_options::hostname` is what the certificate is checked against and what goes into
 SNI, and :cpp:member:`tls_options::verify` can turn the check off, for testing. Where the library is
-built without ``C_ARES_ASYNC_ANYHTTP``, or the resolver is on any other event loop than Corosio's,
+built without ``C_ARES_ASYNC_ANYHTTP``, or the resolver is on any other event loop than Corosio's or
+Asio's,
 :cpp:member:`tls_options::quic` makes the constructor throw :cpp:type:`system_error` with
 ``errc::operation_not_supported`` -- it does not fall back to DNS over TLS, or to anything else.
 

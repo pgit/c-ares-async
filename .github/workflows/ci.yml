@@ -60,6 +60,9 @@ jobs:
           - asio-tsan
           - asio-openssl
           - asio-gcc
+          - asio-anyhttp
+          - asio-anyhttp-asan
+          - asio-anyhttp-tsan
 
     steps:
       - uses: actions/checkout@v7

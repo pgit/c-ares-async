@@ -358,6 +358,42 @@
                 "with-openssl",
                 "base"
             ]
+        },
+        {
+            "name": "asio-anyhttp",
+            "displayName": "Asio, DNS over QUIC and HTTPS",
+            "description": "As anyhttp, with the tests on Asio's event loop: anyhttp's connections are on it as well, through anyhttp's backend for Asio",
+            "inherits": [
+                "with-asio",
+                "with-anyhttp",
+                "with-debug",
+                "with-clang",
+                "base"
+            ]
+        },
+        {
+            "name": "asio-anyhttp-asan",
+            "displayName": "Asio, DNS over QUIC and HTTPS, AddressSanitizer + UBSan",
+            "description": "As asio-anyhttp, with both sanitizers",
+            "inherits": [
+                "with-asio",
+                "with-anyhttp",
+                "with-asan",
+                "with-clang",
+                "base"
+            ]
+        },
+        {
+            "name": "asio-anyhttp-tsan",
+            "displayName": "Asio, DNS over QUIC and HTTPS, ThreadSanitizer",
+            "description": "As asio-anyhttp, with the sanitizer",
+            "inherits": [
+                "with-asio",
+                "with-anyhttp",
+                "with-tsan",
+                "with-clang",
+                "base"
+            ]
         }
     ],
     "buildPresets": [
@@ -444,6 +480,18 @@
         {
             "name": "asio-gcc",
             "configurePreset": "asio-gcc"
+        },
+        {
+            "name": "asio-anyhttp",
+            "configurePreset": "asio-anyhttp"
+        },
+        {
+            "name": "asio-anyhttp-asan",
+            "configurePreset": "asio-anyhttp-asan"
+        },
+        {
+            "name": "asio-anyhttp-tsan",
+            "configurePreset": "asio-anyhttp-tsan"
         }
     ],
     "testPresets": [
@@ -557,6 +605,21 @@
         {
             "name": "asio-gcc",
             "configurePreset": "asio-gcc",
+            "inherits": "base"
+        },
+        {
+            "name": "asio-anyhttp",
+            "configurePreset": "asio-anyhttp",
+            "inherits": "base"
+        },
+        {
+            "name": "asio-anyhttp-asan",
+            "configurePreset": "asio-anyhttp-asan",
+            "inherits": "base"
+        },
+        {
+            "name": "asio-anyhttp-tsan",
+            "configurePreset": "asio-anyhttp-tsan",
             "inherits": "base"
         }
     ]

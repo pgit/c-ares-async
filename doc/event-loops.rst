@@ -37,7 +37,7 @@ with. There are two of them:
      - yes
    * - DNS over QUIC and HTTPS
      - where the library is built with ``C_ARES_ASYNC_ANYHTTP``
-     - no, see :ref:`below <event-loops-anyhttp>`
+     - the same, see :ref:`below <event-loops-anyhttp>`
 
 Both can be in one program, as :src:`test/both_loops_test.cpp` has them: it is the same resolver
 either way, and nothing about it is decided when it is compiled.
@@ -109,11 +109,13 @@ nothing of it.
 DNS over QUIC and DNS over HTTPS
 --------------------------------
 
-These are anyhttp's, which makes its sockets and timers itself, on the event loop of the executor
-it is given. The resolver gives it its own, which anyhttp knows only for Corosio's ``io_context``. So
-they are there for a resolver on Corosio's event loop only. On any other, the constructor throws
-:cpp:type:`system_error` with ``errc::operation_not_supported``. anyhttp has a backend for Asio's
-event loop now, as this library does: that is to change once the one can hand the other over.
+These are anyhttp's, which makes its sockets and timers itself, with a backend of its own for each
+event loop, as this library does. The resolver hands it the one for its own loop, which it finds by
+the executor its backend runs on: one of a ``corosio::io_context`` is Corosio's, and the
+``asio_executor`` that :cpp:func:`make_asio_backend` runs on is Asio's. So a resolver on either has
+them, and anyhttp's connections are on the same loop as c-ares' sockets. A resolver on a backend of
+the program's own, on any other event loop, does not: its constructor throws
+:cpp:type:`system_error` with ``errc::operation_not_supported``.
 
 The tests
 ---------
@@ -129,7 +131,8 @@ The fake DNS server is on Asio in both: it serves UDP, TCP and TLS, and a second
 would only be a second thing to keep right. The tests on Corosio step its ``asio::io_context`` and
 the resolver's ``corosio::io_context`` from the one thread that the test runs on, so they are as
 deterministic as with one. Its DNS over QUIC and DNS over HTTPS are anyhttp's server, on the
-resolver's context.
+resolver's loop: on Corosio's ``io_context``, or on Asio's, through anyhttp's ``asio_executor``. The
+presets ``asio-anyhttp`` and ``asio-anyhttp-asan`` have them on Asio's.
 
 .. _event-loop-constraints:
 

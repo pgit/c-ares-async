@@ -20,8 +20,6 @@
 
 #if C_ARES_ASYNC_ANYHTTP
 #include "anyhttp_transport.hpp"
-
-#include <boost/corosio/io_context.hpp>
 #endif
 
 #include <c_ares_async/ext/corosio/io_backend.hpp>
@@ -439,14 +437,9 @@ resolver::impl::impl(std::unique_ptr<io_backend> backend, const tls_options& tls
       {
 #if C_ARES_ASYNC_ANYHTTP
          //
-         // anyhttp makes its sockets and timers itself, on the event loop of the executor it is
-         // given, which it knows only for Corosio's io_context: c-ares-async's backend for Asio
-         // has nothing to hand it yet.
+         // anyhttp makes its sockets and timers itself, on the resolver's event loop, which it has
+         // a backend for where that is Corosio's or Asio's. On any other, this throws.
          //
-         if (!m_executor.context().template target<boost::corosio::io_context>())
-            throw system_error(make_error_code(errc::operation_not_supported),
-                               "DNS over QUIC and DNS over HTTPS need Corosio's event loop");
-
          m_anyhttp = std::make_unique<detail::anyhttp_transport>(m_executor, tls, m_logger);
          m_anyhttp->install(m_channel); // before the channel has had a chance to open anything
 

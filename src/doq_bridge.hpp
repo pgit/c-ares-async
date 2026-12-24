@@ -43,9 +43,10 @@ enum class doq_error : std::uint64_t
 class doq_bridge final : public anyhttp_bridge
 {
 public:
-   doq_bridge(const Executor& executor, const anyhttp::Scope& scope, ares_socket_t fd, int domain,
-              const tls_options& options, const log_function& logger)
-      : anyhttp_bridge(executor, scope, fd, domain, options, logger, "DoQ")
+   doq_bridge(const Executor& executor, const anyhttp::bound_io_backend& backend,
+              const anyhttp::Scope& scope, ares_socket_t fd, int domain, const tls_options& options,
+              const log_function& logger)
+      : anyhttp_bridge(executor, backend, scope, fd, domain, options, logger, "DoQ")
    {
    }
 
@@ -122,7 +123,7 @@ private:
       // made then, and waits for it to be through.
       //
       auto connected = co_await anyhttp::when_either(
-         anyhttp::quic::connect(self->executor(), {self->server_endpoint()},
+         anyhttp::quic::connect(self->backend(), {self->server_endpoint()},
                                 self->options().hostname, std::move(config)),
          self->stopped());
       if (connected.index() != 0)

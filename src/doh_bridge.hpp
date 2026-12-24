@@ -99,9 +99,10 @@ inline std::string error_text(std::string_view body, std::size_t limit = error_t
 class doh_bridge final : public anyhttp_bridge
 {
 public:
-   doh_bridge(const Executor& executor, const anyhttp::Scope& scope, ares_socket_t fd, int domain,
-              const tls_options& options, const log_function& logger)
-      : anyhttp_bridge(executor, scope, fd, domain, options, logger, "DoH")
+   doh_bridge(const Executor& executor, const anyhttp::bound_io_backend& backend,
+              const anyhttp::Scope& scope, ares_socket_t fd, int domain, const tls_options& options,
+              const log_function& logger)
+      : anyhttp_bridge(executor, backend, scope, fd, domain, options, logger, "DoH")
    {
    }
 
@@ -225,7 +226,7 @@ private:
          config.local_address = local->address().to_string();
          config.local_port = local->port();
       }
-      self->m_client.emplace(self->executor(), std::move(config));
+      self->m_client.emplace(self->backend(), std::move(config));
 
       //
       // Unless the bridge is stopped first: when_either() cancels the connection that is being

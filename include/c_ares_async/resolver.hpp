@@ -193,8 +193,9 @@ public:
        @param backend The event loop.
 
        @param tls Whether to use DNS over TLS, and how. DNS over QUIC and DNS
-       over HTTPS are there on Corosio only, and fail with
-       `errc::operation_not_supported` on any other backend.
+       over HTTPS are there on the backends of @ref make_corosio_backend and
+       @ref make_asio_backend, and fail with
+       `errc::operation_not_supported` on any other.
 
        @par Exceptions
        As for the constructor that takes an executor.

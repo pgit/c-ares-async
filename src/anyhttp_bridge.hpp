@@ -14,6 +14,7 @@
 #include <c_ares_async/tls_options.hpp>
 #include <c_ares_async/types.hpp>
 
+#include <anyhttp/io_backend.hpp>
 #include <anyhttp/runtime.hpp>
 
 #include <ares.h>
@@ -70,13 +71,15 @@ public:
    //
    // 'protocol' is what the log messages call it: "DoQ" or "DoH".
    //
-   // 'scope' is the transport's, which the coroutines of the bridge run in.
+   // 'scope' is the transport's, which the coroutines of the bridge run in, on 'executor', the
+   // resolver's. 'backend' is the same event loop as anyhttp has it, which its connections are made
+   // on, see anyhttp_transport.
    //
-   anyhttp_bridge(const Executor& executor, const anyhttp::Scope& scope, ares_socket_t fd,
-                  int domain, const tls_options& options, const log_function& logger,
-                  std::string_view protocol)
-      : m_executor(executor), m_scope(scope), m_fd(fd), m_domain(domain), m_options(options),
-        m_logger(&logger), m_protocol(protocol)
+   anyhttp_bridge(const Executor& executor, const anyhttp::bound_io_backend& backend,
+                  const anyhttp::Scope& scope, ares_socket_t fd, int domain,
+                  const tls_options& options, const log_function& logger, std::string_view protocol)
+      : m_executor(executor), m_backend(backend), m_scope(scope), m_fd(fd), m_domain(domain),
+        m_options(options), m_logger(&logger), m_protocol(protocol)
    {
    }
 
@@ -271,6 +274,7 @@ protected:
    }
 
    const Executor& executor() const noexcept { return m_executor; }
+   const anyhttp::bound_io_backend& backend() const noexcept { return m_backend; }
    const tls_options& options() const noexcept { return m_options; }
    const TcpEndpoint& server_endpoint() const noexcept { return m_server; }
    const std::optional<TcpEndpoint>& local_endpoint() const noexcept { return m_local; }
@@ -310,6 +314,7 @@ private:
    }
 
    Executor m_executor;
+   anyhttp::bound_io_backend m_backend; // a copy shares what it holds
    anyhttp::Scope m_scope; // the transport's: a copy is the same scope
    ares_socket_t m_fd; // c-ares' descriptor, which is what the log messages go by
    int m_domain;

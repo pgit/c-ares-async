@@ -175,7 +175,7 @@ The library is a static one, or a shared one with `BUILD_SHARED_LIBS`. It asks f
 | Option | Default | |
 | --- | --- | --- |
 | `C_ARES_ASYNC_TLS` | `OpenSSL` | The TLS library to link, `OpenSSL` or `AWS-LC`. `ssl_ROOT` says where the latter is installed. |
-| `C_ARES_ASYNC_ANYHTTP` | `OFF` | Builds DNS over QUIC and DNS over HTTPS into the library: fetches and builds anyhttp, for its QUIC and its HTTP client. With OpenSSL only, for resolvers on Corosio only, and without install rules. See [doc/dns-over-quic.rst](doc/dns-over-quic.rst) and [doc/dns-over-https.rst](doc/dns-over-https.rst). |
+| `C_ARES_ASYNC_ANYHTTP` | `OFF` | Builds DNS over QUIC and DNS over HTTPS into the library: fetches and builds anyhttp, for its QUIC and its HTTP client. With OpenSSL only, for resolvers on Corosio's event loop or Asio's, and without install rules. See [doc/dns-over-quic.rst](doc/dns-over-quic.rst) and [doc/dns-over-https.rst](doc/dns-over-https.rst). |
 | `C_ARES_ASYNC_BUILD_TESTS` | top-level only | Builds the tests. Also off where `BUILD_TESTING` is. |
 | `C_ARES_ASYNC_TEST_EVENT_LOOP` | `COROSIO` | The event loop that the tests have the resolver on, `COROSIO` or `ASIO`. It makes no difference to the library. |
 | `C_ARES_ASYNC_BUILD_EXAMPLES` | top-level only | Builds the examples. |
@@ -210,7 +210,9 @@ With `anyhttp` in front, DNS over QUIC and DNS over HTTPS are built in, which ta
 `anyhttp`, `anyhttp-release`, `anyhttp-asan`, `anyhttp-tsan` and `anyhttp-gcc`.
 
 With `asio` in front, the tests have the resolver on Asio's event loop instead. The library is the
-same: `asio`, `asio-release`, `asio-asan`, `asio-tsan`, `asio-openssl` and `asio-gcc`.
+same: `asio`, `asio-release`, `asio-asan`, `asio-tsan`, `asio-openssl` and `asio-gcc`, and with
+DNS over QUIC and DNS over HTTPS on Asio's event loop as well, `asio-anyhttp`, `asio-anyhttp-asan`
+and `asio-anyhttp-tsan`.
 
 Anywhere else it is a CMake project like any other:
 

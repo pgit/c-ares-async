@@ -42,7 +42,7 @@ it has it. :cpp:member:`tls_options::http` says otherwise:
   nothing: where UDP does not get through, or the server has no HTTP/3, the connection fails, and
   there is no falling back to TCP, as a browser would.
 
-Without ``C_ARES_ASYNC_ANYHTTP``, or on any other event loop than Corosio's,
+Without ``C_ARES_ASYNC_ANYHTTP``, or on any other event loop than Corosio's or Asio's,
 :cpp:member:`tls_options::https` makes the constructor throw :cpp:type:`system_error` with
 ``errc::operation_not_supported``, and with :cpp:member:`tls_options::quic` as well, with
 ``errc::invalid_argument``: it is the one or the other, and never anything else in its place.

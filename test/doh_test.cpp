@@ -74,9 +74,9 @@ protected:
    void SetUp() override
    {
       //
-      // On the resolver's executor, which is Corosio's, as for DNS over QUIC.
+      // On the resolver's loop, as for DNS over QUIC.
       //
-      server.use_https(executor(), certificate, server_path(), max_streams(), GetParam());
+      server.use_https(anyhttp_executor(), certificate, server_path(), max_streams(), GetParam());
       server.add_address("www.example.test", "192.0.2.1");
       server.add_https("www.example.test", 1, ".", {{ARES_SVCB_PARAM_ALPN, {2, 'h', '3'}}});
       server.add_address("mail.example.test", "192.0.2.2");

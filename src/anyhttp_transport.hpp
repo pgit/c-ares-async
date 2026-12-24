@@ -3,9 +3,9 @@
 
 //
 // DNS over QUIC (RFC 9250) and DNS over HTTPS (RFC 8484) for c-ares, with anyhttp. Only part of
-// the library where it is built with C_ARES_ASYNC_ANYHTTP, and on Corosio's event loop only:
-// anyhttp makes its own sockets and timers, on the event loop of the executor it is given, and the
-// resolver's is one it knows only for Corosio's io_context.
+// the library where it is built with C_ARES_ASYNC_ANYHTTP. anyhttp makes its own sockets and
+// timers, with a backend of its own for the resolver's event loop, Corosio's or Asio's: see
+// backend_of() in anyhttp_transport.cpp.
 //
 // c-ares has DNS over TCP, which is length-prefixed messages on a byte stream. DoQ is the same
 // messages with the same prefix, one on each QUIC stream of its own (RFC 9250, section 4.2), and
@@ -45,6 +45,7 @@
 #include <c_ares_async/tls_options.hpp>
 #include <c_ares_async/types.hpp>
 
+#include <anyhttp/io_backend.hpp>
 #include <anyhttp/runtime.hpp>
 
 #include <ares.h>
@@ -66,6 +67,9 @@ public:
    // 'logger' is the resolver's, and looked at afresh for every message. What runs on after the
    // resolver is gone -- a connection that is still being made, a query that is still out -- does
    // not look at it any more.
+   //
+   // Throws system_error with errc::operation_not_supported where the executor is on an event
+   // loop that anyhttp has no backend for: neither Corosio's nor Asio's.
    //
    anyhttp_transport(Executor executor, tls_options options, const log_function& logger);
    ~anyhttp_transport();
@@ -122,6 +126,7 @@ private:
    static const struct ares_socket_functions_ex& functions();
 
    Executor m_executor;
+   anyhttp::bound_io_backend m_backend; // the same event loop, as anyhttp has it
    tls_options m_options;
    const log_function& m_logger;
    anyhttp::Scope m_scope; // what the bridges run, see join()

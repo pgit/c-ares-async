@@ -170,12 +170,12 @@ std::expected<Config, int> parseConfig(int argc, char* argv[], std::string_view 
         "only)");
    opts("doq,q", po::bool_switch(&config.tls.quic),
         "use DNS over QUIC (RFC 9250) instead -- on UDP port 853, with --tls-hostname and "
-        "--tls-no-verify as for --dot (c-ares on Corosio only, and a build with "
+        "--tls-no-verify as for --dot (c-ares only, and a build with "
         "C_ARES_ASYNC_ANYHTTP)");
    opts("doh", po::bool_switch(&config.tls.https),
         "use DNS over HTTPS (RFC 8484) instead -- POSTs on TCP port 443, over HTTP/2 unless "
         "told --doh-http1 or --doh-http3, with --tls-hostname and --tls-no-verify as for --dot "
-        "(c-ares on Corosio only, and a build with C_ARES_ASYNC_ANYHTTP)");
+        "(c-ares only, and a build with C_ARES_ASYNC_ANYHTTP)");
    opts("doh-path", po::value(&config.tls.path)->default_value(config.tls.path),
         "path of the URL that --doh sends the queries to");
    opts("doh-http1", po::value<bool>()->zero_tokens()->notifier([&config](bool) {

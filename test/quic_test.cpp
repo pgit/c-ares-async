@@ -58,9 +58,9 @@ protected:
    void SetUp() override
    {
       //
-      // On the resolver's executor, as anyhttp is on Corosio: the server's own is Asio's.
+      // On the resolver's loop, as anyhttp has it: on Corosio, the server's own is Asio's.
       //
-      server.use_quic(executor(), certificate, idle_timeout(), max_streams());
+      server.use_quic(anyhttp_executor(), certificate, idle_timeout(), max_streams());
       server.add_address("www.example.test", "192.0.2.1");
       server.add_https("www.example.test", 1, ".", {{ARES_SVCB_PARAM_ALPN, {2, 'h', '3'}}});
       server.add_address("mail.example.test", "192.0.2.2");

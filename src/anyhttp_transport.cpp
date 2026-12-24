@@ -9,6 +9,12 @@
 #include "keylog.hpp"
 #include "socket_functions.hpp"
 
+#include <c_ares_async/ext/asio/executor.hpp>
+
+#include <anyhttp/ext/asio/io_backend.hpp>
+
+#include <boost/corosio/io_context.hpp>
+
 #include <fcntl.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -85,14 +91,33 @@ private:
    std::shared_ptr<anyhttp_bridge> m_bridge;
 };
 
+//
+// The resolver's event loop, as anyhttp has it. The resolver knows its backend by its interface
+// only, so this goes by the executor, which is what each of the two backends of this library runs
+// on: an executor of a corosio::io_context, or a strand on it, or the asio_executor of
+// ext/asio/executor.hpp around one of Asio's. anyhttp has a backend for each, on the same event
+// loop, and so the sockets and timers of DoQ and DoH are on the loop that c-ares' are on.
+//
+anyhttp::bound_io_backend backend_of(const Executor& executor)
+{
+   if (executor.context().target<boost::corosio::io_context>())
+      return anyhttp::make_corosio_backend(executor);
+
+   if (const auto* asio = executor.target<asio_executor>())
+      return anyhttp::make_asio_backend(asio->inner());
+
+   throw system_error(make_error_code(errc::operation_not_supported),
+                      "DNS over QUIC and DNS over HTTPS need the event loop of Corosio or of Asio");
+}
+
 } // namespace
 
 // --------------------------------------------------------------------------------------------------
 
 anyhttp_transport::anyhttp_transport(Executor executor, tls_options options,
                                      const log_function& logger)
-   : m_executor(std::move(executor)), m_options(std::move(options)), m_logger(logger),
-     m_scope(m_executor)
+   : m_executor(std::move(executor)), m_backend(backend_of(m_executor)),
+     m_options(std::move(options)), m_logger(logger), m_scope(m_executor)
 {
    //
    // anyhttp opens the key log itself, on every connect, and fails the connect where it can't --
@@ -133,9 +158,11 @@ Task<void> anyhttp_transport::join()
 std::shared_ptr<anyhttp_bridge> anyhttp_transport::make_bridge(ares_socket_t fd, int domain) const
 {
    if (m_options.https)
-      return std::make_shared<doh_bridge>(m_executor, m_scope, fd, domain, m_options, m_logger);
+      return std::make_shared<doh_bridge>(m_executor, m_backend, m_scope, fd, domain, m_options,
+                                          m_logger);
 
-   return std::make_shared<doq_bridge>(m_executor, m_scope, fd, domain, m_options, m_logger);
+   return std::make_shared<doq_bridge>(m_executor, m_backend, m_scope, fd, domain, m_options,
+                                       m_logger);
 }
 
 anyhttp_bridge* anyhttp_transport::find(ares_socket_t fd) const

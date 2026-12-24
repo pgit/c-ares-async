@@ -21,7 +21,6 @@ coroutines that are `asio::awaitable`, and a resolver that it reaches through `m
 and `capy_spawn()`. It takes the same options and prints the same, but for this:
 
 * `--native` is Asio's resolver.
-* `--doq` and `--doh` are turned down, as the library has them on Corosio only.
 
 Asio can write down every handler it runs, which the `asio-tracking` preset turns on. That goes to
 stderr, and tells nothing about `resolve`, which has no handlers of Asio's:

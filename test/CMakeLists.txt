@@ -48,16 +48,16 @@ add_executable(
     tls_test.cpp)
 
 #
-# On Corosio, there is DNS over QUIC and DNS over HTTPS as well, where the library has them: the
-# fake server speaks them with anyhttp's server, which comes with anyhttp along with the client, and
-# runs on the resolver's loop. On Asio, through the bridge of ext/asio, there is an
+# There is DNS over QUIC and DNS over HTTPS as well, where the library has them: the fake server
+# speaks them with anyhttp's server, which comes with anyhttp along with the client, and runs on the
+# resolver's loop, Corosio's or Asio's. On Asio, through the bridge of ext/asio, there is an
 # asio::io_context alone.
 #
+if (C_ARES_ASYNC_ANYHTTP)
+    target_sources(c_ares_async_tests PRIVATE doh_test.cpp quic_test.cpp)
+endif()
 if (C_ARES_ASYNC_TEST_EVENT_LOOP STREQUAL "COROSIO")
     target_sources(c_ares_async_tests PRIVATE corosio/stop_test.cpp)
-    if (C_ARES_ASYNC_ANYHTTP)
-        target_sources(c_ares_async_tests PRIVATE doh_test.cpp quic_test.cpp)
-    endif()
 elseif (C_ARES_ASYNC_TEST_EVENT_LOOP STREQUAL "ASIO")
     target_sources(c_ares_async_tests PRIVATE asio/capy_spawn_test.cpp asio/run.hpp)
     target_compile_definitions(c_ares_async_tests PRIVATE C_ARES_ASYNC_TEST_ASIO_BACKEND=1)

@@ -9,12 +9,13 @@
 // either way (it serves UDP, TCP and TLS, and porting a test server to a second event loop would
 // only put a second thing to keep right next to the first). Both are stepped from the one thread
 // the test runs on, so the tests are deterministic -- a server on a thread of its own would race
-// whoever looks at what it was asked. The server's DNS over QUIC is the exception: that is
-// anyhttp's, on the resolver's loop.
+// whoever looks at what it was asked. The server's DNS over QUIC and DNS over HTTPS are the
+// exception: those are anyhttp's, on the resolver's loop.
 //
 // With C_ARES_ASYNC_TEST_ASIO_BACKEND=1, the resolver is on Asio's event loop as well, through
-// make_asio_backend(). There is one loop then, which is the server's, and nothing of Corosio runs:
-// the tests are the same, and so are the resolver and the coroutines they are made of.
+// make_asio_backend(), and so are anyhttp's client and server, through anyhttp's backend for Asio.
+// There is one loop then, which is the server's, and nothing of Corosio runs: the tests are the
+// same, and so are the resolver and the coroutines they are made of.
 //
 #pragma once
 
@@ -24,6 +25,13 @@
 #include "asio/run.hpp"
 
 #include <c_ares_async/ext/asio/io_backend.hpp>
+#if C_ARES_ASYNC_ANYHTTP
+#include <anyhttp/ext/asio/executor.hpp>
+#endif
+#endif
+
+#if C_ARES_ASYNC_ANYHTTP
+#include <anyhttp/runtime.hpp>
 #endif
 
 #include <boost/capy/ex/run_async.hpp>
@@ -66,7 +74,8 @@ class event_loop_fixture : public testing::Test
 protected:
    //
    // executor() is what the resolver under test is made with, task_executor() what the coroutines
-   // of the test run on, and server_executor() what the fake DNS server does.
+   // of the test run on, and server_executor() what the fake DNS server does. anyhttp_executor() is
+   // what the fake server's DoQ and DoH run on: the resolver's loop, as anyhttp has it.
    //
 #if C_ARES_ASYNC_TEST_ASIO_BACKEND
    std::unique_ptr<c_ares_async::io_backend> executor()
@@ -80,12 +89,20 @@ protected:
    }
 
    boost::asio::any_io_executor server_executor() { return context.get_executor(); }
+
+#if C_ARES_ASYNC_ANYHTTP
+   anyhttp::Executor anyhttp_executor() { return anyhttp::asio_executor(context.get_executor()); }
+#endif
 #else
    c_ares_async::Executor executor() { return c_ares_async::Executor(context.get_executor()); }
 
    c_ares_async::Executor task_executor() { return executor(); }
 
    boost::asio::any_io_executor server_executor() { return server_context.get_executor(); }
+
+#if C_ARES_ASYNC_ANYHTTP
+   anyhttp::Executor anyhttp_executor() { return executor(); }
+#endif
 #endif
 
    //

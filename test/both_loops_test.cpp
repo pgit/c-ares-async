@@ -14,12 +14,16 @@
 #include <boost/asio/detached.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/ex/thread_pool.hpp>
 #include <boost/corosio/io_context.hpp>
 
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <exception>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -81,16 +85,61 @@ TEST(BothLoops, ResolveInOneProgram)
 }
 
 #if C_ARES_ASYNC_ANYHTTP
-TEST(BothLoops, HaveNoDnsOverQuicOrHttpsOnAsiosYet)
+namespace
 {
-   boost::asio::io_context context;
+//
+// A backend on an event loop that is neither Corosio's nor Asio's, for anyhttp to have none for.
+// Nothing waits on it: the resolver is not to be made.
+//
+class pool_backend final : public c_ares_async::io_backend
+{
+public:
+   c_ares_async::Executor get_executor() const override { return m_pool.get_executor(); }
+
+   std::unique_ptr<c_ares_async::io_descriptor> make_descriptor(int) override
+   {
+      throw std::logic_error("not waited on");
+   }
+
+   c_ares_async::IoTask<> delay(std::chrono::steady_clock::duration) override
+   {
+      throw std::logic_error("not waited on");
+   }
+
+private:
+   mutable boost::capy::thread_pool m_pool{1};
+};
+
+c_ares_async::tls_options over(bool https)
+{
+   return {.enabled = true, .quic = !https, .https = https, .verify = false};
+}
+} // namespace
+
+TEST(BothLoops, HaveDnsOverQuicAndHttps)
+{
+   for (const bool https : {false, true})
+   {
+      {
+         boost::asio::io_context context;
+         EXPECT_NO_THROW(c_ares_async::resolver(
+            c_ares_async::make_asio_backend(context.get_executor()), over(https)));
+      }
+      {
+         boost::corosio::io_context context;
+         EXPECT_NO_THROW(
+            c_ares_async::resolver(c_ares_async::Executor(context.get_executor()), over(https)));
+      }
+   }
+}
+
+TEST(BothLoops, AreTheOnlyOnesWithDnsOverQuicAndHttps)
+{
    for (const bool https : {false, true})
    {
       try
       {
-         c_ares_async::resolver resolver(
-            c_ares_async::make_asio_backend(context.get_executor()),
-            {.enabled = true, .quic = !https, .https = https, .verify = false});
+         c_ares_async::resolver resolver(std::make_unique<pool_backend>(), over(https));
          ADD_FAILURE() << "made a resolver";
       }
       catch (const c_ares_async::system_error& error)
