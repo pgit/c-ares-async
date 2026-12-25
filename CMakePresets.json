@@ -100,15 +100,9 @@
             }
         },
         {
-            "name": "with-asio",
-            "hidden": true,
-            "description": "Nothing of its own any more: every tree runs the tests on Corosio's event loop and on Asio's"
-        },
-        {
             "name": "with-asio-tracking",
             "hidden": true,
-            "description": "As with-asio, with Asio's handler tracking, which writes a line to stderr for every step of a handler",
-            "inherits": "with-asio",
+            "description": "Asio's handler tracking, which writes a line to stderr for every step of a handler",
             "environment": {
                 "C_ARES_ASYNC_ASIO_FLAGS": "-DBOOST_ASIO_ENABLE_HANDLER_TRACKING"
             }
@@ -272,122 +266,14 @@
             ]
         },
         {
-            "name": "asio",
-            "displayName": "Asio",
-            "description": "As dev, with the tests on Asio's event loop",
-            "inherits": [
-                "with-asio",
-                "with-debug",
-                "with-clang",
-                "with-aws-lc",
-                "base"
-            ]
-        },
-        {
             "name": "asio-tracking",
             "displayName": "Asio, handler tracking",
-            "description": "As asio, with Asio's handler tracking on stderr",
+            "description": "As dev, with Asio's handler tracking on stderr",
             "inherits": [
                 "with-asio-tracking",
                 "with-debug",
                 "with-clang",
                 "with-aws-lc",
-                "base"
-            ]
-        },
-        {
-            "name": "asio-release",
-            "displayName": "Asio, Release",
-            "description": "As release, with the tests on Asio's event loop",
-            "inherits": [
-                "with-asio",
-                "with-release",
-                "with-clang",
-                "with-aws-lc",
-                "base"
-            ]
-        },
-        {
-            "name": "asio-asan",
-            "displayName": "Asio, AddressSanitizer + UBSan",
-            "description": "As asan, with the tests on Asio's event loop",
-            "inherits": [
-                "with-asio",
-                "with-asan",
-                "with-clang",
-                "with-aws-lc",
-                "base"
-            ]
-        },
-        {
-            "name": "asio-tsan",
-            "displayName": "Asio, ThreadSanitizer",
-            "description": "As tsan, with the tests on Asio's event loop",
-            "inherits": [
-                "with-asio",
-                "with-tsan",
-                "with-clang",
-                "with-aws-lc",
-                "base"
-            ]
-        },
-        {
-            "name": "asio-openssl",
-            "displayName": "Asio, OpenSSL",
-            "description": "As openssl, with the tests on Asio's event loop",
-            "inherits": [
-                "with-asio",
-                "with-debug",
-                "with-clang",
-                "with-openssl",
-                "base"
-            ]
-        },
-        {
-            "name": "asio-gcc",
-            "displayName": "Asio, GCC",
-            "description": "As gcc, with the tests on Asio's event loop",
-            "inherits": [
-                "with-asio",
-                "with-debug",
-                "with-gcc",
-                "with-openssl",
-                "base"
-            ]
-        },
-        {
-            "name": "asio-anyhttp",
-            "displayName": "Asio, DNS over QUIC and HTTPS",
-            "description": "As anyhttp, with the tests on Asio's event loop: anyhttp's connections are on it as well, through anyhttp's backend for Asio",
-            "inherits": [
-                "with-asio",
-                "with-anyhttp",
-                "with-debug",
-                "with-clang",
-                "base"
-            ]
-        },
-        {
-            "name": "asio-anyhttp-asan",
-            "displayName": "Asio, DNS over QUIC and HTTPS, AddressSanitizer + UBSan",
-            "description": "As asio-anyhttp, with both sanitizers",
-            "inherits": [
-                "with-asio",
-                "with-anyhttp",
-                "with-asan",
-                "with-clang",
-                "base"
-            ]
-        },
-        {
-            "name": "asio-anyhttp-tsan",
-            "displayName": "Asio, DNS over QUIC and HTTPS, ThreadSanitizer",
-            "description": "As asio-anyhttp, with the sanitizer",
-            "inherits": [
-                "with-asio",
-                "with-anyhttp",
-                "with-tsan",
-                "with-clang",
                 "base"
             ]
         }
@@ -450,44 +336,8 @@
             "configurePreset": "anyhttp-gcc"
         },
         {
-            "name": "asio",
-            "configurePreset": "asio"
-        },
-        {
             "name": "asio-tracking",
             "configurePreset": "asio-tracking"
-        },
-        {
-            "name": "asio-release",
-            "configurePreset": "asio-release"
-        },
-        {
-            "name": "asio-asan",
-            "configurePreset": "asio-asan"
-        },
-        {
-            "name": "asio-tsan",
-            "configurePreset": "asio-tsan"
-        },
-        {
-            "name": "asio-openssl",
-            "configurePreset": "asio-openssl"
-        },
-        {
-            "name": "asio-gcc",
-            "configurePreset": "asio-gcc"
-        },
-        {
-            "name": "asio-anyhttp",
-            "configurePreset": "asio-anyhttp"
-        },
-        {
-            "name": "asio-anyhttp-asan",
-            "configurePreset": "asio-anyhttp-asan"
-        },
-        {
-            "name": "asio-anyhttp-tsan",
-            "configurePreset": "asio-anyhttp-tsan"
         }
     ],
     "testPresets": [
@@ -569,54 +419,14 @@
             "inherits": "base"
         },
         {
-            "name": "asio",
-            "configurePreset": "asio",
-            "inherits": "base"
-        },
-        {
             "name": "asio-tracking",
             "configurePreset": "asio-tracking",
-            "inherits": "base"
-        },
-        {
-            "name": "asio-release",
-            "configurePreset": "asio-release",
-            "inherits": "base"
-        },
-        {
-            "name": "asio-asan",
-            "configurePreset": "asio-asan",
-            "inherits": "base"
-        },
-        {
-            "name": "asio-tsan",
-            "configurePreset": "asio-tsan",
-            "inherits": "base"
-        },
-        {
-            "name": "asio-openssl",
-            "configurePreset": "asio-openssl",
-            "inherits": "base"
-        },
-        {
-            "name": "asio-gcc",
-            "configurePreset": "asio-gcc",
-            "inherits": "base"
-        },
-        {
-            "name": "asio-anyhttp",
-            "configurePreset": "asio-anyhttp",
-            "inherits": "base"
-        },
-        {
-            "name": "asio-anyhttp-asan",
-            "configurePreset": "asio-anyhttp-asan",
-            "inherits": "base"
-        },
-        {
-            "name": "asio-anyhttp-tsan",
-            "configurePreset": "asio-anyhttp-tsan",
-            "inherits": "base"
+            "inherits": "base",
+            "filter": {
+                "exclude": {
+                    "label": "corosio"
+                }
+            }
         }
     ]
 }

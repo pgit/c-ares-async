@@ -194,7 +194,7 @@ ctest --preset dev
 ```
 
 Each preset has a directory of its own, `build-` and its name, but for `dev`, which is in `build`.
-The plain ones are on Corosio:
+Every one of them runs the tests on Corosio's event loop and on Asio's:
 
 | Preset | |
 | --- | --- |
@@ -208,10 +208,8 @@ The plain ones are on Corosio:
 With `anyhttp` in front, DNS over QUIC and DNS over HTTPS are built in, which takes OpenSSL:
 `anyhttp`, `anyhttp-release`, `anyhttp-asan`, `anyhttp-tsan` and `anyhttp-gcc`.
 
-With `asio` in front, the tests have the resolver on Asio's event loop instead. The library is the
-same: `asio`, `asio-release`, `asio-asan`, `asio-tsan`, `asio-openssl` and `asio-gcc`, and with
-DNS over QUIC and DNS over HTTPS on Asio's event loop as well, `asio-anyhttp`, `asio-anyhttp-asan`
-and `asio-anyhttp-tsan`.
+`asio-tracking` is `dev` with Asio's handler tracking, which writes a line to stderr for every step
+of a handler. It runs the tests on Asio's event loop only.
 
 Anywhere else it is a CMake project like any other:
 

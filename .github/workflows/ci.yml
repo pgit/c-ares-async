@@ -54,15 +54,6 @@ jobs:
           - anyhttp-asan
           - anyhttp-tsan
           - anyhttp-gcc
-          - asio
-          - asio-release
-          - asio-asan
-          - asio-tsan
-          - asio-openssl
-          - asio-gcc
-          - asio-anyhttp
-          - asio-anyhttp-asan
-          - asio-anyhttp-tsan
 
     steps:
       - uses: actions/checkout@v7

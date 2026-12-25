@@ -453,7 +453,7 @@ threads of the context included, so the context goes first. On Linux, c-ares doe
 :src:`test/threads_test.cpp` does all of this, on both event loops and over UDP as well as TLS: one
 resolver on a strand of a context that four threads run, with the lookups of eight coroutines in
 flight at once; sixteen resolvers on such a context, each on a strand of its own; and a context per
-thread. The ``tsan`` and ``asio-tsan`` presets run it with the thread sanitizer.
+thread. The ``tsan`` and ``anyhttp-tsan`` presets run it with the thread sanitizer, on both.
 
 Pseudo code for looking up many names
 -------------------------------------
