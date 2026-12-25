@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 #include <c_ares_async/error.hpp>
-#include <c_ares_async/runtime.hpp>
+#include <c_ares_async/types.hpp>
 
 #include <ares.h>
 
@@ -56,8 +56,8 @@ TEST(Error, IsNoSystemError)
 TEST(Error, CanceledIsThePortableCondition)
 {
    //
-   // Whatever each runtime spells it as, a lookup that was cancelled compares equal to the error
-   // condition, as the runtime's own operations do.
+   // A lookup that was cancelled compares equal to the error condition, as any other cancelled
+   // operation does.
    //
    EXPECT_EQ(c_ares_async::errors::canceled, c_ares_async::errc::operation_canceled);
    EXPECT_NE(c_ares_async::errors::canceled, make_ares_error(ARES_ECANCELLED));

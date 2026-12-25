@@ -1,7 +1,7 @@
 #
-# Builds the library and runs its tests, once for every preset in CMakePresets.json. The Corosio
-# presets fetch Capy and Corosio at the commits CMakeLists.txt pins, and the DoQ presets anyhttp,
-# so those jobs need github.com -- the tests themselves still need no network.
+# Builds the library and runs its tests, once for every preset in CMakePresets.json. Every build
+# fetches Capy and Corosio at the commits CMakeLists.txt pins, and the anyhttp presets anyhttp, so
+# the jobs need github.com -- the tests themselves still need no network.
 #
 # The jobs run in the image that the devcontainer is built from, so what passes in the
 # devcontainer passes here and the other way round. The tests need no network: they ask a DNS
@@ -39,7 +39,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [dev, release, asan, tsan, openssl, anyhttp, anyhttp-corosio, gcc, corosio, corosio-asan]
+        preset:
+          - dev
+          - release
+          - asan
+          - tsan
+          - shared
+          - openssl
+          - openssl-release
+          - gcc
+          - gcc-release
+          - anyhttp
+          - anyhttp-release
+          - anyhttp-asan
+          - anyhttp-tsan
+          - anyhttp-gcc
 
     steps:
       - uses: actions/checkout@v7
@@ -67,4 +81,4 @@ jobs:
       - name: Check the formatting
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git ls-files '*.cpp' '*.hpp' '*.ipp' | xargs clang-format --dry-run --Werror
+          git ls-files '*.cpp' '*.hpp' | xargs clang-format --dry-run --Werror

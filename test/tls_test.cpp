@@ -55,6 +55,7 @@ protected:
 
    void TearDown() override
    {
+      running.reset();
       resolver.reset();
 
       ::unsetenv("SSL_CERT_FILE");
@@ -80,7 +81,9 @@ protected:
    //
    void make_resolver(const tls_options& tls)
    {
+      running.reset(); // joins the one there was, if any
       resolver = std::make_unique<c_ares_async::resolver>(executor(), tls);
+      running = std::make_unique<launched<c_ares_async::resolver>>(*this, *resolver);
       resolver->set_logger([this](log_level level, std::string_view message) {
          messages.emplace_back(level, message);
       });
@@ -97,9 +100,10 @@ protected:
    //
    // Held by pointer rather than in a std::optional, which asks whether a resolver converts to
    // an executor -- a question Capy's any_executor answers by failing to compile, see
-   // doc/corosio.rst.
+   // doc/event-loops.rst.
    //
    std::unique_ptr<c_ares_async::resolver> resolver;
+   std::unique_ptr<launched<c_ares_async::resolver>> running; // after it: goes first
 
    std::vector<std::pair<log_level, std::string>> messages;
    std::string trusted;
@@ -334,14 +338,10 @@ TEST_F(DnsOverTls, ReportsAServerThatIsNotThere)
    make_resolver({.enabled = true, .hostname = {}, .verify = false});
 
    //
-   // A port that was free a moment ago, with nobody listening on it now.
+   // A port that nobody listens on.
    //
-   std::string nowhere;
-   {
-      fake_dns_server gone(server_executor());
-      nowhere = gone.address();
-   }
-   ASSERT_FALSE(resolver->set_servers(nowhere));
+   const absent_dns_server nowhere(server_executor());
+   ASSERT_FALSE(resolver->set_servers(nowhere.address()));
 
    const auto [ec, endpoints] = resolve("www.example.test");
 
@@ -418,6 +418,7 @@ TEST_F(DnsOverTls, SharesTheKeyLogWithAnotherResolver)
    make_resolver(tls);
 
    c_ares_async::resolver other(executor(), tls);
+   const auto running_other = launch(other);
    ASSERT_FALSE(other.set_servers(server.address()));
 
    EXPECT_FALSE(std::get<0>(resolve("www.example.test")));

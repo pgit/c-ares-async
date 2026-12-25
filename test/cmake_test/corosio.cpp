@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: BSL-1.0
 
 //
-// What asio.cpp is, on Corosio: enough of the library to need its headers and those of its
-// dependencies, and nothing that needs a network -- an address is resolved without asking anybody.
+// Uses enough of the library to need its headers and those of its dependencies, on Corosio, and
+// nothing that needs a network: an address is resolved without asking anybody. asio.cpp is the same
+// on Asio.
 //
 #include <c_ares_async.hpp>
 

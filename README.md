@@ -3,19 +3,20 @@
 
 # c-ares-async
 
-A small, header-only wrapper around the [c-ares](https://c-ares.org/) DNS library that makes its
-lookups asynchronous operations, using either
-[Asio](https://www.boost.org/doc/libs/release/doc/html/boost_asio.html) or
-[Corosio](https://github.com/cppalliance/corosio) as the async runtime.
+A small wrapper around the [c-ares](https://c-ares.org/) DNS library that makes its lookups
+coroutines, of [Capy](https://github.com/cppalliance/capy). They run on the event loop of
+[Corosio](https://github.com/cppalliance/corosio) or, through a thin bridge, on that of
+[Asio](https://www.boost.org/doc/libs/release/doc/html/boost_asio.html).
 
 > [!WARNING]
 > This repository is purely experimental. It is not meant for production use, and anything in it
 > can change or break at any time, without notice.
 
-Asio's own `ip::tcp::resolver` runs `getaddrinfo()` on an internal thread: one lookup at a time,
-blocking, and with addresses for an answer and nothing else. `c_ares_async::resolver` has c-ares do
-the asking instead, driven by the event loop of the application -- no thread of its own, any
-number of lookups in flight at once, and more to ask for than addresses:
+The resolvers that come with Asio and Corosio run `getaddrinfo()` on a thread: blocking, as many
+lookups at a time as there are threads for it, and with addresses for an answer and nothing else.
+`c_ares_async::resolver` has c-ares do the asking instead, driven by the event loop of the
+application -- no thread of its own, any number of lookups in flight at once, and more to ask for
+than addresses:
 
 * **addresses** of a host name, as endpoints to connect to;
 * **HTTPS records** ([RFC 9460](https://www.rfc-editor.org/rfc/rfc9460)), which tell a client
@@ -24,72 +25,95 @@ number of lookups in flight at once, and more to ask for than addresses:
   which c-ares has no transport for by itself -- and, where it is built with
   [anyhttp](https://github.com/pgit/anyhttp), over **DNS over QUIC**
   ([RFC 9250](https://www.rfc-editor.org/rfc/rfc9250)) and **DNS over HTTPS**
-  ([RFC 8484](https://www.rfc-editor.org/rfc/rfc8484));
-* as operations that take any completion token -- `use_awaitable`, `deferred`, `use_future`, a
-  callback -- and can be cancelled.
+  ([RFC 8484](https://www.rfc-editor.org/rfc/rfc8484)), on Corosio;
+* as coroutines that yield the error and the result, and can be cancelled -- from a program that is
+  Asio's, with any completion token: `use_awaitable`, `deferred`, `use_future`, a callback.
 
-On Corosio, which has [Capy](https://github.com/cppalliance/capy) as a dependency, the operations
-are coroutines and nothing else. Which of the two runtimes is up to the program, one translation
-unit at a time: the CMake targets `c_ares_async::asio` and `c_ares_async::corosio` each select
-their own. Both can be in the same program, as everything is in an inline namespace of
-the runtime's name. See [the Corosio runtime](doc/corosio.rst) for what the two map to.
+It is a library that is compiled once and knows neither event loop by name: what it waits on is
+behind a small interface, the `io_backend` that a resolver is made with. The one for Asio is in
+headers, and so is `capy_spawn()`, which makes an operation of Asio's out of a coroutine of Capy's.
+Both are after [nativepg](https://github.com/anarthal/nativepg/pull/157). See
+[the event loops](doc/event-loops.rst).
 
 ## Example
+
+On Corosio:
 
 ```cpp
 #include <c_ares_async.hpp>
 
-#include <boost/asio.hpp>
+#include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/when_any.hpp>
+#include <boost/corosio/io_context.hpp>
 
 #include <iostream>
+#include <string>
 
-namespace asio = boost::asio;
+namespace capy = boost::capy;
 
-asio::awaitable<void> lookup(std::string host)
+c_ares_async::Task<void> lookup(std::string host)
 {
-   c_ares_async::resolver resolver(co_await asio::this_coro::executor);
+   c_ares_async::resolver resolver(co_await capy::this_coro::executor);
 
-   const auto [ec, endpoints] =
-      co_await resolver.async_resolve(host, "443", asio::as_tuple(asio::use_awaitable));
+   auto work = [&]() -> c_ares_async::IoTask<> {
+      const auto [ec, endpoints] = co_await resolver.resolve(host, "443");
 
-   if (ec)
-      std::cerr << host << ": " << ec.message() << '\n';
+      if (ec)
+         std::cerr << host << ": " << ec.message() << '\n';
 
-   for (const auto& endpoint : endpoints)
-      std::cout << host << ": " << endpoint << '\n';
+      for (const auto& endpoint : endpoints)
+         std::cout << host << ": " << endpoint.address() << '\n';
+
+      co_return {};
+   };
+
+   co_await capy::when_any(resolver.run(), work());
 }
 
 int main()
 {
-   asio::io_context context;
-   asio::co_spawn(context, lookup("example.com"), asio::detached);
+   boost::corosio::io_context context;
+   capy::run_async(context.get_executor())(lookup("example.com"));
    context.run();
 }
 ```
 
-Both runtimes have the same operation as a coroutine, which yields the error and the result as a
-tuple -- `resolve()` and `resolve_https()`. On Corosio that is all there is, and the program around
-it is Capy's:
+The resolver starts nothing behind anybody's back. What it has to wait for, its sockets and its
+timeouts, it waits for in `run()`, next to the lookups: `when_any` stops it once they are through.
+Where there is no place for that, `launch()` starts it, and `join()` ends it again.
+
+That is how it looks on Asio, in a coroutine of Asio's and on an `asio::io_context` alone:
 
 ```cpp
-c_ares_async::Task<void> lookup(c_ares_async::Executor executor, std::string host)
-{
-   c_ares_async::resolver resolver(executor);
+#include <c_ares_async.hpp>
+#include <c_ares_async/ext/asio/capy_spawn.hpp>
+#include <c_ares_async/ext/asio/io_backend.hpp>
 
-   const auto [ec, endpoints] = co_await resolver.resolve(host, "443");
+using c_ares_async::capy_spawn;
+
+asio::awaitable<void> lookup(std::string host)
+{
+   const auto executor = co_await asio::this_coro::executor;
+
+   c_ares_async::resolver resolver(c_ares_async::make_asio_backend(executor));
+   resolver.launch();
+
+   const auto [ec, endpoints] = co_await capy_spawn(executor)(resolver.resolve(host, "443"));
 
    if (ec)
       std::cerr << host << ": " << ec.message() << '\n';
 
    for (const auto& endpoint : endpoints)
-      std::cout << host << ": " << endpoint.address() << ':' << endpoint.port() << '\n';
+      std::cout << host << ": " << endpoint.address() << '\n';
+
+   co_await capy_spawn(executor)(resolver.join());
 }
 ```
 
-[`example/asio/minimal.cpp`](example/asio/minimal.cpp) and
-[`example/corosio/minimal.cpp`](example/corosio/minimal.cpp) are these two, going on to the HTTPS
-record, and [`example/resolve`](example/resolve) is a command line with everything else: many
-names at once, DNS over TLS, cancellation.
+[`example/corosio/minimal.cpp`](example/corosio/minimal.cpp) and
+[`example/asio/minimal.cpp`](example/asio/minimal.cpp) are these two, and
+[`example/resolve`](example/resolve) is a command line with everything else, on either event loop
+as well: many names at once, HTTPS records, DNS over TLS, cancellation.
 
 ## Requirements
 
@@ -97,10 +121,12 @@ names at once, DNS over TLS, cancellation.
 * A C++20 compiler and standard library. clang 23 with libc++ and GCC 14 with libstdc++ are the
   ones the tests run with.
 * CMake 3.25 or later.
-* [Boost](https://www.boost.org/) 1.88 or later for Asio, of which only headers are used. On
-  Corosio there is no need for Boost: what is needed is
-  [Capy](https://github.com/cppalliance/capy) and Corosio, which have no releases yet. This
-  repository's own COROSIO build fetches them at pinned commits.
+* [Capy](https://github.com/cppalliance/capy) and
+  [Corosio](https://github.com/cppalliance/corosio), which have no releases yet. The build fetches
+  them, at the commits that [`CMakeLists.txt`](CMakeLists.txt) pins, unless they are there already.
+  They are in the interface, so they are needed on Asio as well.
+* [Boost](https://www.boost.org/) 1.88 or later for Asio, of which only headers are used. The
+  library itself does without; the bridge, `c_ares_async::asio`, and the tests do not.
 * [c-ares](https://c-ares.org/) 1.34 or later. Make that 1.34.7 where lookups get cancelled: up
   to there, `ares_cancel()` can run into
   [GHSA-6wfj-rwm7-3542](https://github.com/c-ares/c-ares/security/advisories/GHSA-6wfj-rwm7-3542),
@@ -110,27 +136,17 @@ names at once, DNS over TLS, cancellation.
 
 ## Using it
 
-There is nothing to build: the library is headers, and a program compiles what it uses of them.
-With them installed, `find_package()` brings a target for each runtime and everything it depends
-on. The runtime is a component, Asio unless Corosio is asked for:
+There are two targets: the library, and the bridge for a program that is Asio's, which brings the
+library and Boost's headers along.
 
 ```cmake
-find_package(c_ares_async 0.1 REQUIRED)                      # c_ares_async::asio
-
-target_link_libraries(app PRIVATE c_ares_async::asio)
+target_link_libraries(app PRIVATE c_ares_async::c_ares_async)   # on Corosio
+target_link_libraries(app PRIVATE c_ares_async::asio)           # on Asio, or on both
 ```
 
-```cmake
-find_package(c_ares_async 0.1 REQUIRED COMPONENTS corosio)   # c_ares_async::corosio
-
-target_link_libraries(app PRIVATE c_ares_async::corosio)
-```
-
-Corosio has no installed package yet, so the targets `Boost::corosio` and `Boost::capy` have to be
-there before, from a build of Corosio that is part of the program's own.
-
-The targets have the same names where the sources are part of the build instead, through
-`add_subdirectory()` or `FetchContent`. Tests, examples and documentation are left out then:
+The easy way to have them is to make the sources part of the build, through `FetchContent` or
+`add_subdirectory()`. That brings Capy and Corosio as well, and leaves out tests, examples and
+documentation:
 
 ```cmake
 include(FetchContent)
@@ -140,25 +156,30 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/pgit/c-ares-async.git
     GIT_TAG <tag or commit>)
 FetchContent_MakeAvailable(c_ares_async)
-
-target_link_libraries(app PRIVATE c_ares_async::asio)
 ```
 
-Either way the target asks for C++20, defines the macro that selects its runtime
-(`C_ARES_ASYNC_ASIO` or `C_ARES_ASYNC_COROSIO`), and brings the include paths and libraries of the
-runtime, of c-ares and of the TLS library. Without CMake, it takes the `include` directory, those
-libraries, and `-DC_ARES_ASYNC_COROSIO=1` for Corosio -- nothing at all selects Asio. The headers
-include those of the TLS library, which is how they tell OpenSSL and AWS-LC apart.
+With the library installed, `find_package()` finds it, and the bridge is a component:
+
+```cmake
+find_package(c_ares_async 0.1 REQUIRED)                   # c_ares_async::c_ares_async
+find_package(c_ares_async 0.1 REQUIRED COMPONENTS asio)   # and c_ares_async::asio
+```
+
+But Capy and Corosio are not installed with it. The targets `Boost::corosio` and `Boost::capy` have
+to be there before, from a build that is part of the program's own, and at the very commits that
+the library was built with, as nothing about them is stable yet. The package configuration file
+names the two.
+
+The library is a static one, or a shared one with `BUILD_SHARED_LIBS`. It asks for C++20.
 
 | Option | Default | |
 | --- | --- | --- |
-| `C_ARES_ASYNC_API` | `ASIO` | The I/O runtime to build the tests and examples on, `ASIO` or `COROSIO`, see [doc/corosio.rst](doc/corosio.rst). A COROSIO build fetches Capy and Corosio, unless they are there already. The runtime targets are there wherever their runtime is, whichever this is. |
-| `C_ARES_ASYNC_TLS` | `OpenSSL` | The TLS library that the targets link, `OpenSSL` or `AWS-LC`. `ssl_ROOT` says where the latter is installed. |
-| `C_ARES_ASYNC_ANYHTTP` | `OFF` | Adds DNS over QUIC and DNS over HTTPS: fetches and builds anyhttp, for its QUIC and its HTTP client (and with it Capy and Boost.HTTP), and makes the target `c_ares_async::anyhttp`, which the tests and examples then link. On either runtime, on Corosio with OpenSSL only, and not installed. See [doc/dns-over-quic.rst](doc/dns-over-quic.rst) and [doc/dns-over-https.rst](doc/dns-over-https.rst). |
+| `C_ARES_ASYNC_TLS` | `OpenSSL` | The TLS library to link, `OpenSSL` or `AWS-LC`. `ssl_ROOT` says where the latter is installed. |
+| `C_ARES_ASYNC_ANYHTTP` | `OFF` | Builds DNS over QUIC and DNS over HTTPS into the library: fetches and builds anyhttp, for its QUIC and its HTTP client. With OpenSSL only, for resolvers on Corosio's event loop or Asio's, and without install rules. See [doc/dns-over-quic.rst](doc/dns-over-quic.rst) and [doc/dns-over-https.rst](doc/dns-over-https.rst). |
 | `C_ARES_ASYNC_BUILD_TESTS` | top-level only | Builds the tests. Also off where `BUILD_TESTING` is. |
 | `C_ARES_ASYNC_BUILD_EXAMPLES` | top-level only | Builds the examples. |
 | `C_ARES_ASYNC_BUILD_DOCS` | top-level only | Builds the code of the guide, and adds the `docs` target where there is a `doxygen` and a `python3` to make them with. |
-| `C_ARES_ASYNC_INSTALL` | top-level only | Generates the install rules: the headers and the CMake package, for both runtimes. |
+| `C_ARES_ASYNC_INSTALL` | top-level only | Generates the install rules: the library, the headers and the CMake package. |
 
 ## Building, testing, installing
 
@@ -172,16 +193,23 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
-| Preset | Directory | |
-| --- | --- | --- |
-| `dev` | `build` | Debug, AWS-LC. The one to work with. |
-| `release` | `build-release` | The same, optimized. |
-| `asan` | `build-asan` | With the address and undefined behaviour sanitizers. |
-| `tsan` | `build-tsan` | With the thread sanitizer. |
-| `openssl` | `build-openssl` | OpenSSL instead of AWS-LC. |
-| `gcc` | `build-gcc` | GCC and libstdc++. |
-| `corosio` | `build-corosio` | The tests and examples on Corosio instead of Asio. |
-| `corosio-asan` | `build-corosio-asan` | The same, with the address and undefined behaviour sanitizers. |
+Each preset has a directory of its own, `build-` and its name, but for `dev`, which is in `build`.
+Every one of them runs the tests on Corosio's event loop and on Asio's:
+
+| Preset | |
+| --- | --- |
+| `dev` | Debug, with clang, libc++ and AWS-LC. The one to work with. |
+| `release` | The same, optimized. |
+| `asan`, `tsan` | With the address and undefined behaviour sanitizers, and with the thread sanitizer. |
+| `shared` | With shared libraries. |
+| `openssl`, `openssl-release` | OpenSSL instead of AWS-LC. |
+| `gcc`, `gcc-release` | GCC, libstdc++ and OpenSSL. |
+
+With `anyhttp` in front, DNS over QUIC and DNS over HTTPS are built in, which takes OpenSSL:
+`anyhttp`, `anyhttp-release`, `anyhttp-asan`, `anyhttp-tsan` and `anyhttp-gcc`.
+
+`asio-tracking` is `dev` with Asio's handler tracking, which writes a line to stderr for every step
+of a handler. It runs the tests on Asio's event loop only.
 
 Anywhere else it is a CMake project like any other:
 
@@ -193,12 +221,13 @@ cmake --install build --prefix /usr/local
 ```
 
 The tests need no network. They ask a DNS server of their own, which runs in the test on the
-loopback interface and answers over UDP, TCP and TLS. [GoogleTest](https://github.com/google/googletest)
-is used where it is installed and fetched where it is not. Two of the tests build a project of
-their own, [`test/cmake_test`](test/cmake_test), against the installed headers and against the
-source tree, on the runtime of the build -- which is what keeps the CMake snippets above true.
-Others compile the headers into a shared library of their own, and, in a COROSIO build, put a
-lookup on Asio into the same program as the ones on Corosio.
+loopback interface and answers over UDP, TCP and TLS. Most of them are the same on either event
+loop, and ctest runs them on both: on Corosio's, and again on Asio's with `asio/` in front of their
+names.
+[GoogleTest](https://github.com/google/googletest) is used where it is installed and fetched where
+it is not. Two of the tests build a project of their own, [`test/cmake_test`](test/cmake_test),
+against the installed library and against the source tree -- which is what keeps the CMake snippets
+above true. Others compile each header on its own, and link the library into a shared one.
 
 ## Documentation
 
@@ -210,7 +239,7 @@ lookup on Asio into the same program as the ones on Corosio.
 * [The API reference](doc/reference.rst), made from the comments in
   [`include/c_ares_async`](include/c_ares_async) by [Doxygen](https://www.doxygen.nl).
 * [How the integration works](doc/design.rst): c-ares in an event loop.
-* [The Corosio runtime](doc/corosio.rst): the second runtime, and what porting to it found.
+* [The event loops](doc/event-loops.rst): the backends for Corosio and Asio, and what they have to do.
 * [HTTPS records](doc/https-records.rst)
 * [DNS over TLS](doc/dns-over-tls.rst)
 * [DNS over QUIC](doc/dns-over-quic.rst)
@@ -218,21 +247,19 @@ lookup on Asio into the same program as the ones on Corosio.
 
 ## Good to know
 
+* **Nothing is received without `run()`.** Next to the lookups under `when_any`, or with
+  `launch()`. A resolver that is launched has to be joined before it goes: one that is not ends the
+  program with `std::terminate`, as a `std::thread` does.
 * **Cancelling one lookup cancels all of them.** c-ares has no handle for a single request, so
   what a cancellation can do is `ares_cancel()`, for the whole resolver. Every pending operation
   then completes with `c_ares_async::errors::canceled`, which compares equal to
-  `errc::operation_canceled` on either runtime. On Asio, only a terminal cancellation counts.
+  `errc::operation_canceled`. What cancels a lookup is the stop token of the coroutine that awaits
+  it, which `capy_spawn()` triggers on a terminal cancellation of Asio's, and on no other. Mind
+  `capy::when_all`, which stops the other branches once one of them fails.
 * **A resolver is for one thread at a time,** and any number of them may be in use at once. Where
-  the context runs on several threads, make the resolver's executor a strand -- a `capy::strand` on
-  Corosio, which the resolver takes as it is -- and use the resolver from inside it only, cancelling
-  included. The resolver calls neither `ares_library_init()` nor `ares_library_cleanup()`, which
-  are not thread safe.
-* **A lookup is not complete until the context ran its handler**, including where a resolver is
-  destroyed with lookups pending: they complete as cancelled, but not from inside the destructor.
-* **A translation unit that includes `resolver.hpp` compiles the resolver.** That is what being
-  headers only comes to: with clang, about half a second more to parse than the declarations alone
-  would take, and one to three seconds more to compile where a resolver is made, depending on the
-  optimization. Keep the includes to the translation units that use one.
+  the context runs on several threads, make the resolver's executor a strand, and use the resolver
+  from inside it only, cancelling included. The resolver calls neither `ares_library_init()` nor
+  `ares_library_cleanup()`, which are not thread safe.
 * **The library does not log.** What it would have logged goes to the function given to
   `resolver::set_logger()`, which is where the reason for a failed TLS handshake is to be found.
 * **There is no promise of a stable interface before 1.0.** The minor version is part of the name

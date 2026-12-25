@@ -4,9 +4,8 @@ API reference
 Made from the comments in the public headers. :doc:`programmers-guide` is the place to start, and
 says how these go together.
 
-Everything is in the namespace ``c_ares_async`` -- what depends on the runtime in the inline
-namespace ``c_ares_async::asio`` or ``c_ares_async::corosio``, which nobody has to spell -- and
-everything comes with one include:
+Everything is in the namespace ``c_ares_async``, and everything but what is for Asio comes with one
+include:
 
 .. code-block:: cpp
 
@@ -66,15 +65,46 @@ Errors
 
 .. doxygenfunction:: c_ares_async::make_ares_error
 
-The runtime
------------
+The event loop
+--------------
 
 .. code-block:: cpp
 
-   #include <c_ares_async/runtime.hpp>
+   #include <c_ares_async/io_backend.hpp>
+   #include <c_ares_async/ext/corosio/io_backend.hpp>
+   #include <c_ares_async/ext/asio/io_backend.hpp>
 
-What the interface is written in, and what each name is on Asio. On Corosio the same names
-are something else, which :ref:`the table in the Corosio page <corosio-runtimes>` has.
+.. doxygenclass:: c_ares_async::io_backend
+   :members:
+
+.. doxygenclass:: c_ares_async::io_descriptor
+   :members:
+
+.. doxygenenum:: c_ares_async::wait_type
+
+.. doxygenfunction:: c_ares_async::make_corosio_backend
+
+.. doxygenfunction:: c_ares_async::make_asio_backend
+
+From Asio
+---------
+
+.. code-block:: cpp
+
+   #include <c_ares_async/ext/asio/capy_spawn.hpp>
+
+.. doxygenfunction:: c_ares_async::capy_spawn
+
+.. _types:
+
+Types
+-----
+
+.. code-block:: cpp
+
+   #include <c_ares_async/types.hpp>
+
+What the interface is written in.
 
 .. doxygentypedef:: c_ares_async::Task
 

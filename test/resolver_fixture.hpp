@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 //
-// What nearly every test starts from: the event loop of the runtime, a DNS server to ask and a
+// What nearly every test starts from: the event loop of the test, a DNS server to ask and a
 // resolver that asks nobody else.
 //
 #pragma once
@@ -15,17 +15,20 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 class resolver_fixture : public event_loop_fixture
 {
 protected:
+   explicit resolver_fixture(event_loop loop = test_event_loop()) : event_loop_fixture(loop) {}
+
    void SetUp() override { ASSERT_FALSE(resolver.set_servers(server.address())); }
 
    //
-   // Both operations, run to completion: a tuple of the error and the result. This is the
-   // spelling that both runtimes have, so the tests using it are the same on either.
+   // Both operations, run to completion: a tuple of the error and the result.
    //
    auto resolve(std::string_view host, std::string_view service = "443")
    {
@@ -38,8 +41,11 @@ protected:
    }
 
    //
-   // In this order, as the resolver and the server both hang on to their loops.
+   // In this order, as the resolver and the server both hang on to their loops -- and the
+   // resolver is joined before it goes, see event_loop_fixture.hpp. A test may join it
+   // earlier, by resetting 'running'.
    //
    fake_dns_server server{server_executor()};
    c_ares_async::resolver resolver{executor()};
+   std::optional<launched<c_ares_async::resolver>> running{std::in_place, *this, resolver};
 };

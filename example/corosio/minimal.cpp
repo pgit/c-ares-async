@@ -7,16 +7,21 @@
 //
 //    minimal [host]
 //
-// lookup() takes its executor from capy::this_coro::executor, a reference into the frame of
-// run_async()'s trampoline. The resolver stops its work when it goes, without waiting for it, and
-// that work resumes through the reference once the frame is gone: with new_delete_resource() in
-// place of the frame allocator, AddressSanitizer reports a heap-use-after-free. The same, with
-// nothing of c-ares-async in it: ../../test/corosio/this_coro_executor.cpp.
+// The resolver starts nothing of its own. What it waits for, it waits for in run(), which runs
+// next to the lookup under when_any: the lookup wins once it is done, which stops run(), and
+// when_any comes back only once both are through. That is before the resolver goes, and before
+// lookup() does.
+//
+// So the resolver can take its executor from capy::this_coro::executor, which is a reference into
+// the frame of run_async()'s trampoline: nothing of the resolver's outlives that frame. The frames
+// come from new_delete_resource() rather than from the frame allocator, so that AddressSanitizer
+// would see it if anything did.
 //
 #include <c_ares_async.hpp>
-#include <c_ares_async/corosio/formatter.hpp>
+#include <c_ares_async/formatter.hpp>
 
 #include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/when_any.hpp>
 #include <boost/corosio/io_context.hpp>
 
 #include <iostream>
@@ -30,28 +35,31 @@ static c_ares_async::Task<void> lookup(std::string host)
 {
    c_ares_async::resolver resolver(co_await capy::this_coro::executor);
 
-   const auto [ec, endpoints] = co_await resolver.resolve(host, "443");
+   //
+   // when_any stops the other branch once one of them comes back without an error, and only then.
+   // This one comes back without one whatever the lookup came to: what it says is that it is done.
+   //
+   auto work = [&]() -> c_ares_async::IoTask<> {
+      const auto [ec, endpoints] = co_await resolver.resolve(host, "443");
 
-   if (ec)
-      std::cerr << host << ": " << ec.message() << '\n';
+      if (ec)
+         std::cerr << host << ": " << ec.message() << '\n';
 
-   for (const auto& endpoint : endpoints)
-      std::cout << std::format("{}: {}\n", host, endpoint);
+      for (const auto& endpoint : endpoints)
+         std::cout << std::format("{}: {}\n", host, endpoint);
+
+      co_return {};
+   };
+
+   co_await capy::when_any(resolver.run(), work());
 }
 
 int main(int argc, char* argv[])
 {
    corosio::io_context context;
 
-   //
-   // The executor is handed to the coroutine rather than taken from inside it: what
-   // capy::this_coro::executor yields does not own its context, and the resolver keeps the one
-   // it was given.
-   //
-   std::pmr::memory_resource* mr = context.get_frame_allocator();
-   // mr = std::pmr::new_delete_resource();
    capy::run_async(
-      context.get_executor(), mr, []() {},
+      context.get_executor(), std::pmr::new_delete_resource(), []() {},
       [](std::exception_ptr) noexcept {})(lookup(argc > 1 ? argv[1] : "example.com"));
 
    context.run();

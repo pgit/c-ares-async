@@ -2,42 +2,48 @@
 // SPDX-License-Identifier: BSL-1.0
 
 //
-// The shortest program that resolves a name: the addresses of a host, awaited in a coroutine.
+// The shortest program that resolves a name from a program that is Asio's:
+// its context, its coroutine, and one event loop. ../corosio/minimal.cpp is the same on Corosio.
 //
-//    minimal [host]
+//    minimal_asio [host]
 //
-// The resolver stops its work when it goes, without waiting for it, so that work can finish after
-// lookup() has. That is harmless here, as the executor is a copy that refers to the io_context
-// alone. The same, with nothing of c-ares-async in it: ../../test/asio/this_coro_executor.cpp.
+// make_asio_backend() has the resolver wait on Asio's event loop, and capy_spawn() makes an
+// operation of Asio's out of each of its coroutines, which takes any completion token.
 //
 #include <c_ares_async.hpp>
-#include <c_ares_async/asio/formatter.hpp>
+#include <c_ares_async/ext/asio/capy_spawn.hpp>
+#include <c_ares_async/ext/asio/io_backend.hpp>
+#include <c_ares_async/formatter.hpp>
 
-#include <boost/asio/as_tuple.hpp>
 #include <boost/asio/awaitable.hpp>
 #include <boost/asio/co_spawn.hpp>
 #include <boost/asio/detached.hpp>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/this_coro.hpp>
-#include <boost/asio/use_awaitable.hpp>
 
 #include <format>
 #include <iostream>
 #include <string>
 
 namespace asio = boost::asio;
+using c_ares_async::capy_spawn;
 
-asio::awaitable<void> lookup(std::string host)
+static asio::awaitable<void> lookup(std::string host)
 {
-   c_ares_async::resolver resolver(co_await asio::this_coro::executor);
+   const auto executor = co_await asio::this_coro::executor;
 
-   const auto [ec, endpoints] = co_await resolver.resolve(host, "443");
+   c_ares_async::resolver resolver(c_ares_async::make_asio_backend(executor));
+   resolver.launch();
+
+   const auto [ec, endpoints] = co_await capy_spawn(executor)(resolver.resolve(host, "443"));
 
    if (ec)
       std::cerr << host << ": " << ec.message() << '\n';
 
    for (const auto& endpoint : endpoints)
       std::cout << std::format("{}: {}\n", host, endpoint);
+
+   co_await capy_spawn(executor)(resolver.join());
 }
 
 int main(int argc, char* argv[])

@@ -24,7 +24,7 @@ using testing::UnorderedElementsAre;
 
 using Resolver = resolver_fixture;
 
-TEST_F(Resolver, HasTheExecutorItWasGiven) { EXPECT_EQ(resolver.get_executor(), executor()); }
+TEST_F(Resolver, HasTheExecutorItWasGiven) { EXPECT_EQ(resolver.get_executor(), task_executor()); }
 
 TEST_F(Resolver, ResolvesBothAddressFamilies)
 {
@@ -160,6 +160,7 @@ TEST_F(Resolver, GivesUpOnAServerThatDoesNotAnswer)
    ASSERT_EQ(::setenv("RES_OPTIONS", "timeout:1 attempts:1", 1), 0);
    c_ares_async::resolver impatient(executor());
    ASSERT_EQ(::unsetenv("RES_OPTIONS"), 0);
+   const auto running_impatient = launch(impatient);
 
    ASSERT_FALSE(impatient.set_servers(server.address()));
    server.set_silent(true);
@@ -366,6 +367,12 @@ TEST_F(Resolver, TellsItsLoggerWhatItDoes)
    EXPECT_THAT(messages, Contains(Pair(log_level::debug,
                                        HasSubstr("ares_getaddrinfo(www.example.test, 443)"))));
    EXPECT_THAT(messages, Contains(Pair(log_level::debug, HasSubstr("Successful completion"))));
+
+   //
+   // The resolver goes on logging until it is gone -- on Corosio, run() says it has stopped when
+   // the fixture joins it -- and 'messages' goes before that.
+   //
+   resolver.set_logger({});
 }
 
 TEST_F(Resolver, SaysNothingMoreOnceTheLoggerIsGone)

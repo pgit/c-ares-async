@@ -3,10 +3,9 @@
 
 //
 // with_port() is not part of the interface: it is what resolver::set_servers() runs the list
-// through for DNS over TLS, where nothing listens on the port that c-ares defaults to. The
-// sources are compiled into the test to get at it.
+// through for DNS over TLS, where nothing listens on the port that c-ares defaults to.
 //
-#include <c_ares_async/detail/server_list.hpp>
+#include "server_list.hpp"
 
 #include <gtest/gtest.h>
 

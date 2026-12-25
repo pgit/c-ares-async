@@ -6,25 +6,36 @@ find_package(Boost ${C_ARES_ASYNC_BOOST_VERSION} QUIET COMPONENTS program_option
 find_package(spdlog QUIET)
 
 if (NOT TARGET Boost::program_options OR NOT TARGET spdlog::spdlog_header_only)
-    message(STATUS "c_ares_async: leaving out the 'resolve' example, which needs "
+    message(STATUS "c_ares_async: leaving out the 'resolve' examples, which need "
                    "Boost.ProgramOptions and spdlog")
     return()
 endif()
 
 #
-# What the program needs of its event loop is in runtime.hpp, one file per runtime, so that the
-# program itself is the same on either -- see ../../doc/corosio.rst.
+# The command line and the output, which know no event loop.
 #
-add_executable(resolve main.cpp runtime.hpp utils.hpp ${c_ares_async_runtime}/runtime.hpp)
-target_compile_features(resolve PRIVATE cxx_std_23)
+add_library(c_ares_async_example_resolve_common STATIC config.cpp config.hpp report.cpp report.hpp
+                                                       utils.hpp)
+target_compile_features(c_ares_async_example_resolve_common PUBLIC cxx_std_23)
+target_include_directories(c_ares_async_example_resolve_common PUBLIC ..)
 
 # spdlog formats with <format>, there is no fmtlib in here
-target_compile_definitions(resolve PRIVATE SPDLOG_USE_STD_FORMAT)
-
-if (c_ares_async_runtime STREQUAL "asio")
-    target_compile_definitions(resolve PRIVATE BOOST_ASIO_NO_DEPRECATED)
-endif()
+target_compile_definitions(c_ares_async_example_resolve_common PUBLIC SPDLOG_USE_STD_FORMAT)
 
 target_link_libraries(
-    resolve PRIVATE ${c_ares_async_target} Boost::program_options
-                    spdlog::spdlog_header_only Threads::Threads)
+    c_ares_async_example_resolve_common
+    PUBLIC c_ares_async::c_ares_async spdlog::spdlog_header_only Threads::Threads
+    PRIVATE Boost::program_options)
+
+#
+# The program, which is on Corosio, and its port to Asio. They are next to the minimal ones.
+#
+add_executable(resolve ../corosio/resolve.cpp)
+target_link_libraries(resolve PRIVATE c_ares_async_example_resolve_common)
+
+if (TARGET c_ares_async::asio)
+    add_executable(resolve_asio ../asio/resolve.cpp)
+    target_compile_definitions(resolve_asio PRIVATE BOOST_ASIO_NO_DEPRECATED)
+    target_link_libraries(resolve_asio PRIVATE c_ares_async_example_resolve_common
+                                               c_ares_async::asio)
+endif()

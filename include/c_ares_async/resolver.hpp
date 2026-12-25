@@ -1,119 +1,143 @@
 // Copyright (c) 2026 Peter Eisenlohr
 // SPDX-License-Identifier: BSL-1.0
 
-//
-// Minimal integration of c-ares into an event loop.
-//
-// c-ares is told about nothing but its own sockets: it hands them to us through its socket state
-// callback, we wait for readiness on each of them the way the runtime waits for anything, and
-// c-ares is told when one of them is ready, using ares_process_fds().
-//
-// https://c-ares.org/docs/ares_process_fds.html
-//
 #pragma once
 
 #include <c_ares_async/error.hpp>
 #include <c_ares_async/https_record.hpp>
+#include <c_ares_async/io_backend.hpp>
 #include <c_ares_async/logging.hpp>
-#include <c_ares_async/runtime.hpp>
 #include <c_ares_async/tls_options.hpp>
+#include <c_ares_async/types.hpp>
 
-#include <ares.h>
+#include <boost/capy/ex/coro_chain.hpp>
+#include <boost/capy/ex/strand.hpp>
+#include <boost/capy/ex/work.hpp>
 
-#include <map>
+#include <coroutine>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
-#if C_ARES_ASYNC_ASIO
-#include <boost/asio/async_result.hpp>
-#endif
-
-/** Name resolution with c-ares, as asynchronous operations of the runtime
-    of the translation unit: Asio or Corosio.
- */
-namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
+/** Name resolution with c-ares, as coroutines. */
+namespace c_ares_async
 {
 
 namespace detail
 {
-class tls_transport;
-class anyhttp_transport;
+
+//
+// A strand, as something that capy::any_executor takes. It takes any executor but a capy::strand:
+// Capy rules those out so that a strand<any_executor> can be made (7676188), which leaves a
+// resolver nothing to keep a strand in. This is the strand under another type, and forwards
+// everything to it.
+//
+template <typename Strand>
+struct StrandExecutor
+{
+   Strand strand;
+
+   auto& context() const noexcept { return strand.context(); }
+   void on_work_started() const noexcept { strand.on_work_started(); }
+   void on_work_finished() const noexcept { strand.on_work_finished(); }
+   std::coroutine_handle<> dispatch(boost::capy::coro_chain&& c) const
+   {
+      return strand.dispatch(std::move(c));
+   }
+   void post(boost::capy::work_item&& w) const { strand.post(std::move(w)); }
+
+   bool operator==(const StrandExecutor&) const noexcept = default;
+};
+
 } // namespace detail
 
 // --------------------------------------------------------------------------------------------------
 
-/** Resolves host names with c-ares, as asynchronous operations of the
-    runtime of the translation unit.
+/** Resolves host names with c-ares, in coroutines.
 
     A resolver has one c-ares channel and drives it from the executor it was
     given. There is no thread behind it and nothing blocks: c-ares says which
-    sockets it wants watched, the resolver waits for them the way the runtime
-    waits for anything, and c-ares is told when one of them is ready.
+    sockets it wants watched, the resolver waits for them on its event loop,
+    and c-ares is told when one of them is ready.
 
     Any number of operations may be pending at a time. c-ares keeps the
     queries apart, over UDP as well as on the one connection that TCP or TLS
     take.
 
-    @par The two runtimes
-    Both lookups come as a coroutine, @ref resolve and @ref resolve_https,
-    which is the spelling that an `C_ARES_ASYNC_ASIO` and an
-    `C_ARES_ASYNC_COROSIO` build have in common: an @ref IoTask, which
-    yields the error and the result as a tuple. On Asio there is also
-    @ref async_resolve and @ref async_resolve_https, which take any
-    completion token. See `doc/corosio.rst`.
+    @par The event loop
+    The interface is coroutines of Capy's. What they wait on is up to the
+    @ref io_backend that the resolver is made with: the event loop of
+    Corosio, which is what a resolver that is given an executor uses, or
+    that of Asio, with @ref make_asio_backend. From a program that is
+    Asio's, @ref capy_spawn makes an operation of Asio's out of each of the
+    coroutines, which takes any completion token.
+
+    @par run()
+    The resolver starts nothing of its own. Its sockets and its timeouts are
+    waited for in @ref run, which runs next to the lookups, under
+    `boost::capy::when_any`, and is through before the resolver goes.
+    Nothing is received without it. Where there is no coroutine to run it
+    in, @ref launch starts it on its own, and @ref join waits for it before
+    the resolver goes.
 
     @par Thread safety
     Distinct objects: safe. Shared objects: unsafe. A resolver also works
     on its own, when one of its sockets is ready or its timer expires, and
-    does so on its executor. Where the context runs on more than one thread,
-    make that executor a strand, and use the resolver from inside that
-    strand only: start lookups from a coroutine on it, cancel them from
-    there, configure and destroy the resolver there. On Corosio, the
-    resolver takes a `capy::strand` with a constructor of its own. The
-    resolver does not call `ares_library_init()` or
-    `ares_library_cleanup()`, which are not thread safe. See
-    `doc/programmers-guide.rst`.
+    does so on its executor, in @ref run. Where the context runs on more
+    than one thread, make that executor a strand, and use the resolver from
+    inside that strand only: start lookups from a coroutine on it, cancel
+    them from there, configure and destroy the resolver there. The resolver
+    takes a `capy::strand` with a constructor of its own. The resolver does
+    not call `ares_library_init()` or `ares_library_cleanup()`, which are
+    not thread safe. See `doc/programmers-guide.rst`.
 
     @par Cancellation
-    Both operations can be cancelled -- by a cancellation of the terminal
-    type on Asio, which is what `cancel_after` and `||` send, by the
-    `std::stop_token` of the awaiting coroutine on Corosio -- and then
-    complete with @ref errors::canceled. Partial and total cancellation
-    alone are ignored. But c-ares has no handle for a single request, so
-    cancelling one operation cancels every operation that is pending on
-    the resolver.
+    Both lookups are cancelled by the `std::stop_token` of the coroutine
+    that awaits them, and then complete with @ref errors::canceled. But
+    c-ares has no handle for a single request, so cancelling one operation
+    cancels every operation that is pending on the resolver.
 
     @par Lifetime
     Destroying the resolver completes what is pending with
-    @ref errors::canceled as well. The completions are not called from the
-    destructor but handed to their executors, so the context has to run once
-    more for them to be.
+    @ref errors::canceled as well. The coroutines are not resumed from the
+    destructor but by their executors, so the context has to run once more
+    for them to be.
 
     @par Example
     @code
-    boost::asio::awaitable<void> lookup(std::string host)
+    c_ares_async::Task<void> lookup(std::string host)
     {
-       c_ares_async::resolver resolver(co_await boost::asio::this_coro::executor);
+       c_ares_async::resolver resolver(co_await boost::capy::this_coro::executor);
 
-       for (const auto& endpoint :
-            co_await resolver.async_resolve(host, "443", boost::asio::use_awaitable))
-          std::cout << endpoint << '\n';
+       auto work = [&]() -> c_ares_async::IoTask<> {
+          auto [ec, endpoints] = co_await resolver.resolve(host, "443");
+          for (const auto& endpoint : endpoints)
+             std::cout << endpoint.address() << '\n';
+          co_return {};
+       };
+
+       co_await boost::capy::when_any(resolver.run(), work());
     }
     @endcode
 
-    The same on either runtime, where the error is wanted rather than an
-    exception:
+    The same in a coroutine of Asio's:
 
     @code
-    c_ares_async::Task<void> lookup(c_ares_async::Executor executor, std::string host)
+    boost::asio::awaitable<void> lookup(std::string host)
     {
-       c_ares_async::resolver resolver(executor);
+       auto executor = co_await boost::asio::this_coro::executor;
 
-       auto [ec, endpoints] = co_await resolver.resolve(host, "443");
+       c_ares_async::resolver resolver(c_ares_async::make_asio_backend(executor));
+       resolver.launch();
+
+       auto [ec, endpoints] =
+          co_await c_ares_async::capy_spawn(executor)(resolver.resolve(host, "443"));
        for (const auto& endpoint : endpoints)
-          std::cout << endpoint << '\n';
+          std::cout << endpoint.address() << '\n';
+
+       co_await c_ares_async::capy_spawn(executor)(resolver.join());
     }
     @endcode
  */
@@ -128,18 +152,13 @@ public:
     */
    using results_type = std::vector<TcpEndpoint>;
 
-   /** The completion signature of @ref resolve. */
-   using resolve_signature = void(error_code, results_type);
-
    /** What @ref resolve_https comes back with: the records of the host, in
        no particular order.
     */
    using https_results_type = std::vector<https_record>;
 
-   /** The completion signature of @ref resolve_https. */
-   using https_signature = void(error_code, https_results_type);
-
-   /** Makes a resolver that runs on `executor`.
+   /** Makes a resolver that runs on `executor`, and waits on the event loop
+       of Corosio.
 
        Which servers to ask, which domains to search and the rest of the
        configuration are those of the system, found the way c-ares finds
@@ -150,8 +169,8 @@ public:
        `tls.quic` as well, it is DNS over QUIC instead, on the same port, and
        with `tls.https`, DNS over HTTPS, on port 443.
 
-       @param executor Runs everything the resolver does, and every
-       completion handler that has no executor of its own.
+       @param executor Runs everything the resolver does. One of a
+       `boost::corosio::io_context`, or a strand on it.
 
        @param tls Whether to use DNS over TLS, and how.
 
@@ -166,19 +185,42 @@ public:
     */
    explicit resolver(executor_type executor, const tls_options& tls = {});
 
-#if C_ARES_ASYNC_COROSIO
-   //
-   // Makes a resolver that runs on 'strand', as the one above does on an executor. Corosio only:
-   // capy::any_executor, which is the executor_type there, takes no capy::strand, so the strand
-   // goes in under another type. See doc/corosio.rst.
-   //
+   /** Makes a resolver that waits on the event loop of `backend`, and runs on
+       its executor: @ref make_corosio_backend makes one for Corosio, which is
+       what the constructor that takes an executor uses, and
+       @ref make_asio_backend one for Asio.
+
+       @param backend The event loop.
+
+       @param tls Whether to use DNS over TLS, and how. DNS over QUIC and DNS
+       over HTTPS are there on the backends of @ref make_corosio_backend and
+       @ref make_asio_backend, and fail with
+       `errc::operation_not_supported` on any other.
+
+       @par Exceptions
+       As for the constructor that takes an executor.
+    */
+   explicit resolver(std::unique_ptr<io_backend> backend, const tls_options& tls = {});
+
+   /** Makes a resolver that runs on `strand`, and waits on the event loop of
+       Corosio.
+
+       `boost::capy::any_executor`, which is the executor_type, takes no
+       `boost::capy::strand`, so there is a constructor for one.
+
+       @param strand A strand on a `boost::corosio::io_context`.
+
+       @param tls Whether to use DNS over TLS, and how.
+
+       @par Exceptions
+       As for the constructor that takes an executor.
+    */
    template <typename Ex>
    explicit resolver(boost::capy::strand<Ex> strand, const tls_options& tls = {})
       : resolver(executor_type(detail::StrandExecutor<boost::capy::strand<Ex>>{std::move(strand)}),
                  tls)
    {
    }
-#endif
 
    /** Completes every pending operation with @ref errors::canceled and
        closes the sockets.
@@ -199,7 +241,7 @@ public:
 
        @return The executor.
     */
-   const executor_type& get_executor() const noexcept { return m_executor; }
+   const executor_type& get_executor() const noexcept;
 
    /** Replaces the servers that the resolver asks.
 
@@ -267,10 +309,6 @@ public:
        the one to try first in front. An address in place of the name is
        taken as it is, without a query.
 
-       This is the coroutine spelling, which both runtimes have: it yields
-       the error and the endpoints as a tuple, the way the completion token
-       `as_tuple(use_awaitable)` does on Asio.
-
        @par Errors
        Any of the c-ares status codes, as @ref make_ares_error makes them --
        `ARES_ENOTFOUND` for a name that does not exist and `ARES_ETIMEOUT`
@@ -302,114 +340,100 @@ public:
     */
    IoTask<https_results_type> resolve_https(std::string host);
 
-#if C_ARES_ASYNC_ASIO
+   /** Does the work of the resolver that no lookup is waiting for, for as
+       long as it is not stopped.
 
-   /** A completion handler of @ref async_resolve, whatever its type. */
-   using resolve_handler = detail::Completion<resolve_signature>;
+       A lookup sends its queries, but the waiting -- for the sockets of
+       c-ares to become ready, and for its timeouts -- is done here, in the
+       coroutine that awaits this: the resolver starts nothing of its own.
+       Without it, nothing is ever received, and a lookup waits until it is
+       stopped.
 
-   /** A completion handler of @ref async_resolve_https, whatever its type. */
-   using https_handler = detail::Completion<https_signature>;
+       It is meant to run next to the work that does the lookups, as part of
+       the same coroutine, which `boost::capy::when_any` does: the work wins
+       once it is done, that stops this, and the two are through before the
+       coroutine goes on -- and before the resolver goes.
 
-   /** Resolves a host name to the endpoints of a service, with a completion
-       token.
-
-       The same lookup as @ref resolve, as an Asio asynchronous operation.
-       Asio only.
-
-       @par Completion signature
        @code
-       void(boost::system::error_code, results_type)
+       c_ares_async::Task<void> lookup(std::string host)
+       {
+          c_ares_async::resolver resolver(co_await boost::capy::this_coro::executor);
+
+          auto work = [&]() -> c_ares_async::IoTask<> {
+             auto [ec, endpoints] = co_await resolver.resolve(host, "443");
+             for (const auto& endpoint : endpoints)
+                std::cout << endpoint << '\n';
+             co_return {}; // done, whatever came of it: stops run()
+          };
+
+          co_await boost::capy::when_any(resolver.run(), work());
+       }
        @endcode
 
-       @par Errors
-       As for @ref resolve.
+       `when_any` takes only a branch that comes back without an error for
+       a winner, and stops nothing for one that does not. The work has to
+       come back without one once it is done, the way it does above, or
+       this goes on, and `when_any` with it.
 
-       @param host The name to resolve, or an address.
+       There is one at a time, whether it is awaited here or started by
+       @ref launch. It may be started again once it is done.
 
-       @param service The port of every endpoint, as @ref resolve takes it.
+       @par Cancellation
+       It comes back once its stop token is triggered, and fails what is
+       still pending with @ref errors::canceled on the way, as there is
+       nothing to complete it otherwise. With DNS over QUIC or HTTPS, it ends
+       the connections, too, and comes back once they are over: the orderly
+       way, which waits for the server as long as anyhttp lets it. The next
+       run makes new ones, as they are needed.
 
-       @param token The completion token: a callback,
-       `boost::asio::use_awaitable`, `boost::asio::deferred` or any other.
-       The handler is never called from inside this function.
+       @par Exceptions
+       `std::logic_error` where it is running already.
 
-       @return Whatever the completion token makes of the operation.
+       @return @ref errors::canceled, once it is stopped.
     */
-   template <boost::asio::completion_token_for<resolve_signature> CompletionToken>
-   auto async_resolve(std::string_view host, std::string_view service, CompletionToken&& token)
-   {
-      return boost::asio::async_initiate<CompletionToken, resolve_signature>(
-         [this](resolve_handler handler, std::string host, std::string service) {
-            start_resolve(std::move(host), std::move(service), std::move(handler));
-         },
-         token, std::string(host), std::string(service));
-   }
+   IoTask<> run();
 
-   /** Resolves the HTTPS records (RFC 9460) of a host name, with a
-       completion token.
+   /** Starts @ref run on its own, on the executor of the resolver, for where
+       there is no coroutine to run it in next to the lookups.
 
-       The same lookup as @ref resolve_https, as an Asio asynchronous
-       operation. Asio only.
+       Whatever starts it has to @ref join it before the resolver goes: a
+       resolver that is destroyed while it is launched ends the program with
+       `std::terminate`, as a `std::thread` does that is still joinable --
+       @ref run would go on with a resolver that is not there any more. So
+       the executor has to be there until then as well, which one of an
+       `io_context` or a strand on it is.
 
-       @par Completion signature
        @code
-       void(boost::system::error_code, https_results_type)
+       resolver.launch();
+       auto [ec, endpoints] = co_await resolver.resolve(host, "443");
+       co_await resolver.join();
        @endcode
 
-       @par Errors
-       As for @ref resolve_https.
-
-       @param host The name to resolve.
-
-       @param token The completion token: a callback,
-       `boost::asio::use_awaitable`, `boost::asio::deferred` or any other.
-       The handler is never called from inside this function.
-
-       @return Whatever the completion token makes of the operation.
+       @par Exceptions
+       `std::logic_error` where it is launched already, and not joined.
     */
-   template <boost::asio::completion_token_for<https_signature> CompletionToken>
-   auto async_resolve_https(std::string_view host, CompletionToken&& token)
-   {
-      return boost::asio::async_initiate<CompletionToken, https_signature>(
-         [this](https_handler handler, std::string host) {
-            start_resolve_https(std::move(host), std::move(handler));
-         },
-         token, std::string(host));
-   }
+   void launch();
 
-#endif // C_ARES_ASYNC_ASIO
+   /** Stops what @ref launch started, and waits until it is through: what
+       was pending then has failed with @ref errors::canceled, and nothing
+       of the resolver's is left running.
+
+       It is not stopped itself, by the stop token of whoever awaits it: what
+       it waits for is the end of what it has stopped, which does not take
+       long -- but for the connections of DNS over QUIC or HTTPS, which end
+       the orderly way, see @ref run. Nothing to wait for where nothing is
+       launched. The resolver may be launched again afterwards.
+
+       @par Exceptions
+       What @ref run threw, if anything.
+
+       @return Nothing, once it is through.
+    */
+   Task<void> join();
 
 private:
-   struct socket_watch;
-
-   void start_resolve(std::string host, std::string service,
-                      detail::Completion<resolve_signature> handler);
-   void start_resolve_https(std::string host, detail::Completion<https_signature> handler);
-
-   static void socket_state_callback(void* data, ares_socket_t fd, int readable, int writable);
-   void on_socket_state(ares_socket_t fd, bool readable, bool writable);
-
-   void arm(const std::shared_ptr<socket_watch>& socket);
-   void on_socket_event(const std::shared_ptr<socket_watch>& socket, unsigned int event,
-                        const error_code& ec);
-
-   void update_timeout();
-
-   executor_type m_executor;
-   std::unique_ptr<detail::Timer> m_timer;
-   ares_channel_t* m_channel = nullptr;
-   log_function m_logger; // declared ahead of the transport, which keeps a reference to it
-   std::unique_ptr<detail::tls_transport> m_tls; // null unless DNS over TLS was asked for
-
-   //
-   // Null unless DNS over QUIC or HTTPS was asked for. A shared_ptr, as that is what can be
-   // destroyed where the type is incomplete: it is defined where C_ARES_ASYNC_ANYHTTP is 1, and not
-   // otherwise, and the resolver is the same object either way.
-   //
-   std::shared_ptr<detail::anyhttp_transport> m_anyhttp;
-   unsigned m_port = 0; // of a server that names none, where it is not 53: 853 or 443
-   std::map<ares_socket_t, std::shared_ptr<socket_watch>> m_sockets;
+   class impl;
+   std::unique_ptr<impl> m_impl;
 };
 
-} // namespace c_ares_async::inline C_ARES_ASYNC_RUNTIME
-
-#include <c_ares_async/impl/resolver.ipp>
+} // namespace c_ares_async

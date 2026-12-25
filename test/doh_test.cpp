@@ -3,12 +3,11 @@
 
 //
 // DNS over HTTPS (RFC 8484), against anyhttp's server with a certificate made up for the
-// occasion. Only built where the tests are on c_ares_async::anyhttp, on either runtime.
+// occasion. Only built where the library has them, with C_ARES_ASYNC_ANYHTTP.
 //
+#include "doh_bridge.hpp"
 #include "keylog.hpp"
 #include "resolver_fixture.hpp"
-
-#include <c_ares_async/detail/doh_bridge.hpp>
 
 #include <anyhttp/common.hpp>
 
@@ -75,9 +74,9 @@ protected:
    void SetUp() override
    {
       //
-      // On the resolver's executor, which is anyhttp's runtime, as for DNS over QUIC.
+      // On the resolver's loop, as for DNS over QUIC.
       //
-      server.use_https(executor(), certificate, server_path(), max_streams(), GetParam());
+      server.use_https(anyhttp_executor(), certificate, server_path(), max_streams(), GetParam());
       server.add_address("www.example.test", "192.0.2.1");
       server.add_https("www.example.test", 1, ".", {{ARES_SVCB_PARAM_ALPN, {2, 'h', '3'}}});
       server.add_address("mail.example.test", "192.0.2.2");
@@ -89,11 +88,9 @@ protected:
       // The resolver, the server, and then whatever they leave on the context, until there is
       // nothing left: sessions that are ending, mostly, see DnsOverQuic.
       //
-      resolver.reset();
+      destroy_resolver();
       server.shutdown();
-      context.restart();
-      context.run_for(std::chrono::seconds(10));
-      EXPECT_TRUE(context.stopped()) << "still running after 10s";
+      EXPECT_TRUE(drain(std::chrono::seconds(10))) << "still running after 10s";
 
       ::unsetenv("SSL_CERT_FILE");
       if (!trusted.empty())
@@ -126,12 +123,25 @@ protected:
 
    void make_resolver(const tls_options& tls)
    {
+      running.reset(); // joins the one there was, if any
       resolver = std::make_unique<c_ares_async::resolver>(executor(), tls);
+      running = std::make_unique<launched<c_ares_async::resolver>>(*this, *resolver);
       resolver->set_logger([this](log_level level, std::string_view message) {
          messages.emplace_back(level, message);
       });
 
       ASSERT_FALSE(resolver->set_servers(server.https_address()));
+   }
+
+   //
+   // Joined first, as a resolver that is launched has to be, see event_loop_fixture.hpp: what was
+   // pending fails then, and the bridges still have their connections and their queries out when
+   // it goes.
+   //
+   void destroy_resolver()
+   {
+      running.reset();
+      resolver.reset();
    }
 
    auto resolve(std::string_view host) { return run(resolver->resolve(std::string(host), "443")); }
@@ -169,6 +179,7 @@ protected:
 
    fake_dns_server server{server_executor()};
    std::unique_ptr<c_ares_async::resolver> resolver;
+   std::unique_ptr<launched<c_ares_async::resolver>> running; // after it: goes first
    std::vector<std::pair<log_level, std::string>> messages;
    std::string trusted;
 };
@@ -362,14 +373,10 @@ TEST_P(DnsOverHttps, ReportsAServerThatIsNotThere)
    make_resolver(https({}, false));
 
    //
-   // A port that was free a moment ago, with nobody listening on it now, which TCP is told at once.
+   // A port that nobody listens on, which TCP is told at once -- and QUIC, by "port unreachable".
    //
-   std::string nowhere;
-   {
-      fake_dns_server gone(server_executor());
-      nowhere = gone.address();
-   }
-   ASSERT_FALSE(resolver->set_servers(nowhere));
+   const absent_dns_server nowhere(server_executor());
+   ASSERT_FALSE(resolver->set_servers(nowhere.address()));
 
    const auto [ec, endpoints] = resolve("www.example.test");
 
@@ -513,7 +520,7 @@ TEST_P(DnsOverHttps, LetsGoOfAQueryInFlightWhenDestroyed)
    }(*resolver, result));
 
    ASSERT_TRUE(run_until([&] { return !server.https_requests().empty(); }));
-   resolver.reset();
+   destroy_resolver();
 
    //
    // The bridge has requests out, and the session, and goes on after the resolver: it must not
@@ -547,11 +554,34 @@ TEST_P(DnsOverHttps, LetsGoOfAConnectionBeingMadeWhenDestroyed)
    }(*resolver, result));
 
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(50));
-   resolver.reset();
+   destroy_resolver();
 
    ASSERT_TRUE(run_until([&] { return result.has_value(); }));
    EXPECT_EQ(std::get<0>(*result), c_ares_async::errors::canceled);
    std::ignore = run_until([] { return false; }, std::chrono::milliseconds(100));
+}
+
+//
+// run() ends the session on its way out, which join() waits for. c-ares still has the
+// socket of it, and reads the end of its stream once it runs again.
+//
+TEST_P(DnsOverHttps, ConnectsAgainWhenLaunchedAgain)
+{
+   make_resolver(https({}, false));
+
+   const auto [first_ec, first] = resolve("www.example.test");
+   ASSERT_FALSE(first_ec) << first_ec.message();
+
+   running.reset(); // joins
+   running = std::make_unique<launched<c_ares_async::resolver>>(*this, *resolver);
+
+   //
+   // Another name, as c-ares has the answer for the first one in its cache.
+   //
+   const auto [ec, endpoints] = resolve("mail.example.test");
+   EXPECT_FALSE(ec) << ec.message();
+   EXPECT_THAT(endpoints, ElementsAre(endpoint("192.0.2.2", 443)));
+   EXPECT_EQ(logged_count(log_level::info, "established with"), 2u);
 }
 
 //
@@ -570,7 +600,7 @@ TEST_P(DnsOverHttps, LogsTheSecretsOfTheHandshake)
    const auto [ec, endpoints] = resolve("www.example.test");
    EXPECT_FALSE(ec) << ec.message();
 
-   if (C_ARES_ASYNC_COROSIO && GetParam() != anyhttp::Protocol::h3)
+   if (GetParam() != anyhttp::Protocol::h3)
    {
       EXPECT_TRUE(std::filesystem::exists(keylog.path)) << "opened all the same";
       EXPECT_THAT(keylog.lines(), IsEmpty());
@@ -691,7 +721,7 @@ TEST_P(DnsOverHttp11, AsksOneQueryAtATime)
    EXPECT_EQ(server.https_requests().size(), 1u);
    EXPECT_TRUE(logged(log_level::info, "over HTTP/1.1"));
 
-   resolver.reset();
+   destroy_resolver();
    ASSERT_TRUE(run_until([&] { return result.has_value(); }));
    EXPECT_EQ(std::get<0>(*result), c_ares_async::errors::canceled);
 }

@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: BSL-1.0
 
 //
-// Where the messages of a resolver go. It is the same on either runtime, so it is in the namespace
-// itself rather than in the inline one of a runtime.
+// Where the messages of a resolver go.
 //
 #pragma once
 

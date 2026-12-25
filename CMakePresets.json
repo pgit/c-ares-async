@@ -9,24 +9,38 @@
         {
             "name": "base",
             "hidden": true,
+            "description": "Every tree is named after its preset: build-asan/ is what 'asan' configures, and build/ is 'dev'",
             "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build-${presetName}",
+            "environment": {
+                "C_ARES_ASYNC_SANITIZER_FLAGS": "",
+                "C_ARES_ASYNC_ASIO_FLAGS": ""
+            },
             "cacheVariables": {
                 "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
             }
         },
         {
-            "name": "devcontainer",
+            "name": "with-clang",
             "hidden": true,
             "description": "The toolchain of .devcontainer: clang with libc++, and the Boost, spdlog and GoogleTest it has built with that in /opt/libc++",
-            "inherits": "base",
             "cacheVariables": {
                 "CMAKE_CXX_COMPILER": "clang++",
                 "CMAKE_PREFIX_PATH": "/opt/libc++",
-                "CMAKE_CXX_FLAGS": "-stdlib=libc++ -Wall -Wextra -Wno-missing-designated-field-initializers"
+                "CMAKE_CXX_FLAGS": "-stdlib=libc++ -Wall -Wextra -Wno-missing-designated-field-initializers $env{C_ARES_ASYNC_SANITIZER_FLAGS} $env{C_ARES_ASYNC_ASIO_FLAGS}"
             }
         },
         {
-            "name": "aws-lc",
+            "name": "with-gcc",
+            "hidden": true,
+            "description": "GCC and its own standard library, with the Boost, spdlog and GoogleTest that the devcontainer has built with that in /usr/local",
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "g++",
+                "CMAKE_CXX_FLAGS": "-Wall -Wextra -Wno-missing-field-initializers $env{C_ARES_ASYNC_SANITIZER_FLAGS} $env{C_ARES_ASYNC_ASIO_FLAGS}"
+            }
+        },
+        {
+            "name": "with-aws-lc",
             "hidden": true,
             "description": "AWS-LC as the TLS library, where the devcontainer has it",
             "cacheVariables": {
@@ -35,134 +49,233 @@
             }
         },
         {
-            "name": "dev",
-            "displayName": "Debug",
-            "description": "What the library is developed with: a debug build against AWS-LC, in build/",
-            "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
-            "binaryDir": "${sourceDir}/build",
+            "name": "with-openssl",
+            "hidden": true,
+            "description": "The system's OpenSSL as the TLS library",
+            "cacheVariables": {
+                "C_ARES_ASYNC_TLS": "OpenSSL"
+            }
+        },
+        {
+            "name": "with-debug",
+            "hidden": true,
+            "description": "A debug build",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug"
             }
         },
         {
-            "name": "release",
-            "displayName": "Release",
-            "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
-            "binaryDir": "${sourceDir}/build-release",
+            "name": "with-release",
+            "hidden": true,
+            "description": "An optimized build",
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release"
             }
         },
         {
-            "name": "asan",
-            "displayName": "AddressSanitizer + UBSan",
-            "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
-            "binaryDir": "${sourceDir}/build-asan",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_CXX_FLAGS": "-stdlib=libc++ -Wall -Wextra -Wno-missing-designated-field-initializers -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
+            "name": "with-asan",
+            "hidden": true,
+            "description": "AddressSanitizer and UndefinedBehaviorSanitizer, in a debug build",
+            "inherits": "with-debug",
+            "environment": {
+                "C_ARES_ASYNC_SANITIZER_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
             }
         },
         {
-            "name": "tsan",
-            "displayName": "ThreadSanitizer",
-            "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
-            "binaryDir": "${sourceDir}/build-tsan",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_CXX_FLAGS": "-stdlib=libc++ -Wall -Wextra -Wno-missing-designated-field-initializers -fsanitize=thread"
+            "name": "with-tsan",
+            "hidden": true,
+            "description": "ThreadSanitizer, in a debug build",
+            "inherits": "with-debug",
+            "environment": {
+                "C_ARES_ASYNC_SANITIZER_FLAGS": "-fsanitize=thread"
             }
         },
         {
-            "name": "anyhttp",
-            "displayName": "DNS over QUIC and HTTPS",
-            "description": "A debug build against AWS-LC with DNS over QUIC and DNS over HTTPS, in build-anyhttp/: anyhttp is fetched at the commit CMakeLists.txt pins, and built for its QUIC and its HTTP client",
-            "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
-            "binaryDir": "${sourceDir}/build-anyhttp",
+            "name": "with-anyhttp",
+            "hidden": true,
+            "description": "DNS over QUIC and DNS over HTTPS built in: anyhttp is fetched at the commit CMakeLists.txt pins. It takes OpenSSL",
+            "inherits": "with-openssl",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
                 "C_ARES_ASYNC_ANYHTTP": "ON"
             }
         },
         {
-            "name": "anyhttp-corosio",
-            "displayName": "DNS over QUIC and HTTPS on Corosio",
-            "description": "DNS over QUIC and DNS over HTTPS with the tests and examples on Corosio, in build-anyhttp-corosio/: anyhttp is built for Corosio, on Capy and Corosio at the commits CMakeLists.txt pins, and against the system's OpenSSL, as anyhttp does not take AWS-LC on Corosio",
-            "inherits": "devcontainer",
-            "binaryDir": "${sourceDir}/build-anyhttp-corosio",
+            "name": "with-asio-tracking",
+            "hidden": true,
+            "description": "Asio's handler tracking, which writes a line to stderr for every step of a handler",
+            "environment": {
+                "C_ARES_ASYNC_ASIO_FLAGS": "-DBOOST_ASIO_ENABLE_HANDLER_TRACKING"
+            }
+        },
+        {
+            "name": "dev",
+            "displayName": "Debug",
+            "description": "What the library is developed with, in build/: clang, libc++, AWS-LC, on Corosio",
+            "inherits": [
+                "with-debug",
+                "with-clang",
+                "with-aws-lc",
+                "base"
+            ],
+            "binaryDir": "${sourceDir}/build"
+        },
+        {
+            "name": "release",
+            "displayName": "Release",
+            "description": "As dev, optimized",
+            "inherits": [
+                "with-release",
+                "with-clang",
+                "with-aws-lc",
+                "base"
+            ]
+        },
+        {
+            "name": "asan",
+            "displayName": "AddressSanitizer + UBSan",
+            "description": "As dev, with both sanitizers",
+            "inherits": [
+                "with-asan",
+                "with-clang",
+                "with-aws-lc",
+                "base"
+            ]
+        },
+        {
+            "name": "tsan",
+            "displayName": "ThreadSanitizer",
+            "description": "As dev, with the sanitizer",
+            "inherits": [
+                "with-tsan",
+                "with-clang",
+                "with-aws-lc",
+                "base"
+            ]
+        },
+        {
+            "name": "shared",
+            "displayName": "Shared libraries",
+            "description": "As dev, with the library, Capy and Corosio as shared libraries",
+            "inherits": [
+                "with-debug",
+                "with-clang",
+                "with-aws-lc",
+                "base"
+            ],
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "C_ARES_ASYNC_API": "COROSIO",
-                "C_ARES_ASYNC_ANYHTTP": "ON",
-                "C_ARES_ASYNC_TLS": "OpenSSL"
+                "BUILD_SHARED_LIBS": "ON"
             }
         },
         {
             "name": "openssl",
             "displayName": "OpenSSL",
-            "description": "The system's OpenSSL instead of AWS-LC",
-            "inherits": "devcontainer",
-            "binaryDir": "${sourceDir}/build-openssl",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "C_ARES_ASYNC_TLS": "OpenSSL"
-            }
+            "description": "As dev, with the system's OpenSSL",
+            "inherits": [
+                "with-debug",
+                "with-clang",
+                "with-openssl",
+                "base"
+            ]
         },
         {
-            "name": "corosio",
-            "displayName": "Corosio",
-            "description": "The tests and examples on Corosio instead of Asio, in build-corosio/: coroutines only, and Capy and Corosio are fetched at the commits CMakeLists.txt pins",
+            "name": "openssl-release",
+            "displayName": "OpenSSL, Release",
+            "description": "As openssl, optimized",
             "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
-            "binaryDir": "${sourceDir}/build-corosio",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "C_ARES_ASYNC_API": "COROSIO"
-            }
-        },
-        {
-            "name": "corosio-asan",
-            "displayName": "Corosio, AddressSanitizer + UBSan",
-            "inherits": [
-                "devcontainer",
-                "aws-lc"
-            ],
-            "binaryDir": "${sourceDir}/build-corosio-asan",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "C_ARES_ASYNC_API": "COROSIO",
-                "CMAKE_CXX_FLAGS": "-stdlib=libc++ -Wall -Wextra -Wno-missing-designated-field-initializers -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
-            }
+                "with-release",
+                "with-clang",
+                "with-openssl",
+                "base"
+            ]
         },
         {
             "name": "gcc",
-            "displayName": "GCC, libstdc++",
-            "description": "GCC and its own standard library, with the Boost, spdlog and GoogleTest that the devcontainer has built with that in /usr/local",
-            "inherits": "base",
-            "binaryDir": "${sourceDir}/build-gcc",
-            "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_CXX_COMPILER": "g++",
-                "CMAKE_CXX_FLAGS": "-Wall -Wextra -Wno-missing-field-initializers",
-                "C_ARES_ASYNC_TLS": "OpenSSL"
-            }
+            "displayName": "GCC",
+            "description": "GCC, libstdc++ and OpenSSL",
+            "inherits": [
+                "with-debug",
+                "with-gcc",
+                "with-openssl",
+                "base"
+            ]
+        },
+        {
+            "name": "gcc-release",
+            "displayName": "GCC, Release",
+            "description": "As gcc, optimized",
+            "inherits": [
+                "with-release",
+                "with-gcc",
+                "with-openssl",
+                "base"
+            ]
+        },
+        {
+            "name": "anyhttp",
+            "displayName": "DNS over QUIC and HTTPS",
+            "description": "clang, libc++ and OpenSSL, with DNS over QUIC and DNS over HTTPS built in",
+            "inherits": [
+                "with-anyhttp",
+                "with-debug",
+                "with-clang",
+                "base"
+            ]
+        },
+        {
+            "name": "anyhttp-release",
+            "displayName": "DNS over QUIC and HTTPS, Release",
+            "description": "As anyhttp, optimized",
+            "inherits": [
+                "with-anyhttp",
+                "with-release",
+                "with-clang",
+                "base"
+            ]
+        },
+        {
+            "name": "anyhttp-asan",
+            "displayName": "DNS over QUIC and HTTPS, AddressSanitizer + UBSan",
+            "description": "As anyhttp, with both sanitizers",
+            "inherits": [
+                "with-anyhttp",
+                "with-asan",
+                "with-clang",
+                "base"
+            ]
+        },
+        {
+            "name": "anyhttp-tsan",
+            "displayName": "DNS over QUIC and HTTPS, ThreadSanitizer",
+            "description": "As anyhttp, with the sanitizer",
+            "inherits": [
+                "with-anyhttp",
+                "with-tsan",
+                "with-clang",
+                "base"
+            ]
+        },
+        {
+            "name": "anyhttp-gcc",
+            "displayName": "DNS over QUIC and HTTPS, GCC",
+            "description": "As anyhttp, with GCC and libstdc++",
+            "inherits": [
+                "with-anyhttp",
+                "with-debug",
+                "with-gcc",
+                "base"
+            ]
+        },
+        {
+            "name": "asio-tracking",
+            "displayName": "Asio, handler tracking",
+            "description": "As dev, with Asio's handler tracking on stderr",
+            "inherits": [
+                "with-asio-tracking",
+                "with-debug",
+                "with-clang",
+                "with-aws-lc",
+                "base"
+            ]
         }
     ],
     "buildPresets": [
@@ -183,28 +296,48 @@
             "configurePreset": "tsan"
         },
         {
-            "name": "anyhttp",
-            "configurePreset": "anyhttp"
-        },
-        {
-            "name": "anyhttp-corosio",
-            "configurePreset": "anyhttp-corosio"
+            "name": "shared",
+            "configurePreset": "shared"
         },
         {
             "name": "openssl",
             "configurePreset": "openssl"
         },
         {
+            "name": "openssl-release",
+            "configurePreset": "openssl-release"
+        },
+        {
             "name": "gcc",
             "configurePreset": "gcc"
         },
         {
-            "name": "corosio",
-            "configurePreset": "corosio"
+            "name": "gcc-release",
+            "configurePreset": "gcc-release"
         },
         {
-            "name": "corosio-asan",
-            "configurePreset": "corosio-asan"
+            "name": "anyhttp",
+            "configurePreset": "anyhttp"
+        },
+        {
+            "name": "anyhttp-release",
+            "configurePreset": "anyhttp-release"
+        },
+        {
+            "name": "anyhttp-asan",
+            "configurePreset": "anyhttp-asan"
+        },
+        {
+            "name": "anyhttp-tsan",
+            "configurePreset": "anyhttp-tsan"
+        },
+        {
+            "name": "anyhttp-gcc",
+            "configurePreset": "anyhttp-gcc"
+        },
+        {
+            "name": "asio-tracking",
+            "configurePreset": "asio-tracking"
         }
     ],
     "testPresets": [
@@ -236,13 +369,8 @@
             "inherits": "base"
         },
         {
-            "name": "anyhttp",
-            "configurePreset": "anyhttp",
-            "inherits": "base"
-        },
-        {
-            "name": "anyhttp-corosio",
-            "configurePreset": "anyhttp-corosio",
+            "name": "shared",
+            "configurePreset": "shared",
             "inherits": "base"
         },
         {
@@ -251,19 +379,54 @@
             "inherits": "base"
         },
         {
+            "name": "openssl-release",
+            "configurePreset": "openssl-release",
+            "inherits": "base"
+        },
+        {
             "name": "gcc",
             "configurePreset": "gcc",
             "inherits": "base"
         },
         {
-            "name": "corosio",
-            "configurePreset": "corosio",
+            "name": "gcc-release",
+            "configurePreset": "gcc-release",
             "inherits": "base"
         },
         {
-            "name": "corosio-asan",
-            "configurePreset": "corosio-asan",
+            "name": "anyhttp",
+            "configurePreset": "anyhttp",
             "inherits": "base"
+        },
+        {
+            "name": "anyhttp-release",
+            "configurePreset": "anyhttp-release",
+            "inherits": "base"
+        },
+        {
+            "name": "anyhttp-asan",
+            "configurePreset": "anyhttp-asan",
+            "inherits": "base"
+        },
+        {
+            "name": "anyhttp-tsan",
+            "configurePreset": "anyhttp-tsan",
+            "inherits": "base"
+        },
+        {
+            "name": "anyhttp-gcc",
+            "configurePreset": "anyhttp-gcc",
+            "inherits": "base"
+        },
+        {
+            "name": "asio-tracking",
+            "configurePreset": "asio-tracking",
+            "inherits": "base",
+            "filter": {
+                "exclude": {
+                    "label": "corosio"
+                }
+            }
         }
     ]
 }

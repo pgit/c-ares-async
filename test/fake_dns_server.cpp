@@ -115,7 +115,7 @@ struct fake_dns_server::state : std::enable_shared_from_this<fake_dns_server::st
 
 #if C_ARES_ASYNC_ANYHTTP
    //
-   // On anyhttp's runtime, which is not Asio's in a COROSIO build.
+   // On Corosio, where the rest of the server is on Asio.
    //
    static anyhttp::Task<void> serve_quic(std::shared_ptr<state> self,
                                          anyhttp::quic::Connection connection);
@@ -127,6 +127,7 @@ struct fake_dns_server::state : std::enable_shared_from_this<fake_dns_server::st
    bool quic_hold = false;
    std::vector<anyhttp::quic::Stream> quic_held; // the streams that set_quic_hold() keeps waiting
    std::size_t quic_connections = 0;
+   std::size_t quic_connections_over = 0;
    std::vector<unsigned> quic_ids;
 
    static anyhttp::Task<void> serve_https(std::shared_ptr<state> self,
@@ -576,6 +577,11 @@ void fake_dns_server::set_quic_hold(bool hold) { m_state->quic_hold = hold; }
 
 std::size_t fake_dns_server::quic_connections() const { return m_state->quic_connections; }
 
+std::size_t fake_dns_server::quic_connections_over() const
+{
+   return m_state->quic_connections_over;
+}
+
 const std::vector<unsigned>& fake_dns_server::quic_ids() const { return m_state->quic_ids; }
 
 //
@@ -591,7 +597,10 @@ anyhttp::Task<void> fake_dns_server::state::serve_quic(std::shared_ptr<state> se
    {
       auto [ec, stream] = co_await connection.accept_stream();
       if (ec)
+      {
+         ++self->quic_connections_over;
          co_return;
+      }
 
       anyhttp::launch(connection.get_executor(), serve_quic_stream(self, std::move(stream), from));
    }
@@ -791,3 +800,34 @@ anyhttp::Task<void> fake_dns_server::state::serve_https(std::shared_ptr<state> s
 }
 
 #endif // C_ARES_ASYNC_ANYHTTP
+
+// --------------------------------------------------------------------------------------------------
+
+absent_dns_server::absent_dns_server(const any_io_executor& executor)
+   : m_udp(executor), m_tcp(executor)
+{
+   //
+   // The same port for UDP and TCP, as with the server. Neither socket has SO_REUSEADDR, which
+   // would let another one bind the port beside it.
+   //
+   for (int attempt = 0;; ++attempt)
+   {
+      m_udp = ip::udp::socket(executor, {ip::address_v4::loopback(), 0});
+      m_udp.connect(m_udp.local_endpoint());
+
+      error_code ec;
+      m_tcp = ip::tcp::socket(executor);
+      m_tcp.open(ip::tcp::v4());
+      m_tcp.bind({ip::address_v4::loopback(), m_udp.local_endpoint().port()}, ec);
+      if (!ec)
+         break;
+
+      if (attempt == 16)
+         throw boost::system::system_error(ec, "no port free for both UDP and TCP");
+   }
+}
+
+std::string absent_dns_server::address() const
+{
+   return "127.0.0.1:" + std::to_string(m_udp.local_endpoint().port());
+}
