@@ -800,3 +800,34 @@ anyhttp::Task<void> fake_dns_server::state::serve_https(std::shared_ptr<state> s
 }
 
 #endif // C_ARES_ASYNC_ANYHTTP
+
+// --------------------------------------------------------------------------------------------------
+
+absent_dns_server::absent_dns_server(const any_io_executor& executor)
+   : m_udp(executor), m_tcp(executor)
+{
+   //
+   // The same port for UDP and TCP, as with the server. Neither socket has SO_REUSEADDR, which
+   // would let another one bind the port beside it.
+   //
+   for (int attempt = 0;; ++attempt)
+   {
+      m_udp = ip::udp::socket(executor, {ip::address_v4::loopback(), 0});
+      m_udp.connect(m_udp.local_endpoint());
+
+      error_code ec;
+      m_tcp = ip::tcp::socket(executor);
+      m_tcp.open(ip::tcp::v4());
+      m_tcp.bind({ip::address_v4::loopback(), m_udp.local_endpoint().port()}, ec);
+      if (!ec)
+         break;
+
+      if (attempt == 16)
+         throw boost::system::system_error(ec, "no port free for both UDP and TCP");
+   }
+}
+
+std::string absent_dns_server::address() const
+{
+   return "127.0.0.1:" + std::to_string(m_udp.local_endpoint().port());
+}

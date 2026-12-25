@@ -16,6 +16,8 @@
 #include "test_certificate.hpp"
 
 #include <boost/asio/any_io_executor.hpp>
+#include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/udp.hpp>
 
 #if C_ARES_ASYNC_ANYHTTP
 #include <anyhttp/common.hpp>
@@ -203,4 +205,29 @@ public:
 private:
    struct state;
    std::shared_ptr<state> m_state; // shared with the coroutines that do the serving
+};
+
+//
+// Where a DNS server would be, with none there: a port of the loopback interface that nothing
+// listens on, which the system says so for, with "port unreachable" over UDP -- and so over QUIC --
+// and with a reset over TCP.
+//
+// The port is held all the same, for as long as this is there, so that the system hands it to no
+// other socket. It did now and then, where a server had only just let go of it: to the socket of
+// the client under test, as its local port, which was then connected to itself. What it sent came
+// back to it, and nothing was refused.
+//
+class absent_dns_server
+{
+public:
+   explicit absent_dns_server(const boost::asio::any_io_executor& executor);
+
+   //
+   // Where the server is not, the way resolver::set_servers() takes it.
+   //
+   std::string address() const;
+
+private:
+   boost::asio::ip::udp::socket m_udp; // connected to itself, which nobody else's datagram matches
+   boost::asio::ip::tcp::socket m_tcp; // bound, but not listening
 };

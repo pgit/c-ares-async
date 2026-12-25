@@ -375,14 +375,10 @@ TEST_P(DnsOverHttps, ReportsAServerThatIsNotThere)
    make_resolver(https({}, false));
 
    //
-   // A port that was free a moment ago, with nobody listening on it now, which TCP is told at once.
+   // A port that nobody listens on, which TCP is told at once -- and QUIC, by "port unreachable".
    //
-   std::string nowhere;
-   {
-      fake_dns_server gone(server_executor());
-      nowhere = gone.address();
-   }
-   ASSERT_FALSE(resolver->set_servers(nowhere));
+   const absent_dns_server nowhere(server_executor());
+   ASSERT_FALSE(resolver->set_servers(nowhere.address()));
 
    const auto [ec, endpoints] = resolve("www.example.test");
 

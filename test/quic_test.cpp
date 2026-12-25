@@ -281,15 +281,10 @@ TEST_F(DnsOverQuic, ReportsAServerThatIsNotThere)
    make_resolver(quic({}, false));
 
    //
-   // A port that was free a moment ago, with nobody listening on it now -- which for QUIC means
-   // nobody answering, until the handshake gives up.
+   // A port that nobody listens on, which the system says with "port unreachable".
    //
-   std::string nowhere;
-   {
-      fake_dns_server gone(server_executor());
-      nowhere = gone.address();
-   }
-   ASSERT_FALSE(resolver->set_servers(nowhere));
+   const absent_dns_server nowhere(server_executor());
+   ASSERT_FALSE(resolver->set_servers(nowhere.address()));
 
    const auto [ec, endpoints] = resolve("www.example.test");
 
