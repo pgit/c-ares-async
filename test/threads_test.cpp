@@ -11,18 +11,17 @@
 // Both have to be on the executor that the resolver was given, every time. The thread sanitizer
 // of the tsan preset sees to the rest.
 //
+#include "event_loop_fixture.hpp"
 #include "fake_dns_server.hpp"
 #include "test_certificate.hpp"
 
-#include <c_ares_async/resolver.hpp>
-
-#if C_ARES_ASYNC_TEST_ASIO_BACKEND
 #include <c_ares_async/ext/asio/capy_spawn.hpp>
 #include <c_ares_async/ext/asio/io_backend.hpp>
+#include <c_ares_async/resolver.hpp>
 
+#include <boost/asio/execution/executor.hpp>
 #include <boost/asio/strand.hpp>
 #include <boost/asio/use_future.hpp>
-#endif
 
 #include <boost/capy/ex/run_async.hpp>
 #include <boost/capy/ex/strand.hpp>
@@ -50,6 +49,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -61,54 +61,59 @@ namespace
 
 // --------------------------------------------------------------------------------------------------
 //
-// What the two event loops spell differently: the context, a strand of it, starting a coroutine on
-// an executor with its result to come back as a future, and what a resolver on an executor is made
-// with. See event_loop_fixture.hpp for C_ARES_ASYNC_TEST_ASIO_BACKEND.
+// What the two event loops spell differently: a strand of the context, starting a coroutine on an
+// executor with its result to come back as a future, and what a resolver on an executor is made
+// with. Each is overloaded on the event loop's types, so that a test is the same code on either,
+// with the type of its context the only difference, see on_the_tests_loop().
 //
-#if C_ARES_ASYNC_TEST_ASIO_BACKEND
+template <typename Executor>
+constexpr bool is_asio_executor = boost::asio::execution::is_executor<Executor>::value;
 
-using Context = boost::asio::io_context;
-
-auto make_strand(Context& context) { return boost::asio::make_strand(context); }
+auto make_strand(boost::asio::io_context& context) { return boost::asio::make_strand(context); }
+auto make_strand(boost::corosio::io_context& context)
+{
+   return boost::capy::strand(context.get_executor());
+}
 
 template <typename Executor, typename T>
 std::future<T> spawn(const Executor& executor, Task<T> task)
 {
-   return c_ares_async::capy_spawn(executor)(std::move(task), boost::asio::use_future);
+   if constexpr (is_asio_executor<Executor>)
+      return c_ares_async::capy_spawn(executor)(std::move(task), boost::asio::use_future);
+   else
+   {
+      auto promise = std::make_shared<std::promise<T>>();
+      auto future = promise->get_future();
+      boost::capy::run_async(
+         executor, [promise](T value) noexcept { promise->set_value(std::move(value)); },
+         [promise](std::exception_ptr error) noexcept { promise->set_exception(error); })(
+         std::move(task));
+
+      return future;
+   }
 }
 
 template <typename Executor>
-auto event_loop(const Executor& executor)
+auto backend_for(const Executor& executor)
 {
-   return c_ares_async::make_asio_backend(executor);
+   if constexpr (is_asio_executor<Executor>)
+      return c_ares_async::make_asio_backend(executor);
+   else
+      return executor;
 }
 
-#else
-
-using Context = boost::corosio::io_context;
-
-auto make_strand(Context& context) { return boost::capy::strand(context.get_executor()); }
-
-template <typename Executor, typename T>
-std::future<T> spawn(const Executor& executor, Task<T> task)
+//
+// Runs 'body' with the type of the context of the event loop the tests are on, see
+// test_event_loop(), as a std::type_identity of it.
+//
+template <typename Body>
+void on_the_tests_loop(Body body)
 {
-   auto promise = std::make_shared<std::promise<T>>();
-   auto future = promise->get_future();
-   boost::capy::run_async(
-      executor, [promise](T value) noexcept { promise->set_value(std::move(value)); },
-      [promise](std::exception_ptr error) noexcept { promise->set_exception(error); })(
-      std::move(task));
-
-   return future;
+   if (test_event_loop() == event_loop::asio)
+      body(std::type_identity<boost::asio::io_context>());
+   else
+      body(std::type_identity<boost::corosio::io_context>());
 }
-
-template <typename Executor>
-Executor event_loop(const Executor& executor)
-{
-   return executor;
-}
-
-#endif
 
 c_ares_async::TcpEndpoint endpoint(std::string_view address, unsigned short port)
 {
@@ -191,6 +196,7 @@ Task<tally> next_to_run(c_ares_async::resolver& resolver, Task<tally> lookups)
 // started on it is through and every resolver made on it is gone. False where that takes longer
 // than 'limit'.
 //
+template <typename Context>
 [[nodiscard]] bool run(Context& context, std::chrono::seconds limit = std::chrono::seconds(30))
 {
    std::vector<std::thread> pool;
@@ -320,7 +326,7 @@ protected:
    template <typename Executor>
    Task<tally> make_and_use(Executor executor, int first, int count)
    {
-      c_ares_async::resolver resolver(event_loop(executor), tls);
+      c_ares_async::resolver resolver(backend_for(executor), tls);
       if (resolver.set_servers(servers))
          co_return tally{};
 
@@ -364,115 +370,121 @@ INSTANTIATE_TEST_SUITE_P(Transports, Threads,
 
 TEST_P(Threads, ShareOneResolverThroughAStrand)
 {
-   //
-   // One resolver on a strand of a context that four threads run, made before the threads start.
-   // Eight coroutines on that strand have their lookups in flight at the same time, and the last
-   // one through joins the resolver and destroys it, in the strand as well. On Corosio it is
-   // launched for that, as none of the eight is the one to run it next to its lookups.
-   //
-   Context context;
-   const auto strand = make_strand(context);
+   on_the_tests_loop([&]<typename Context>(std::type_identity<Context>) {
+      //
+      // One resolver on a strand of a context that four threads run, made before the threads start.
+      // Eight coroutines on that strand have their lookups in flight at the same time, and the last
+      // one through joins the resolver and destroys it, in the strand as well. On Corosio it is
+      // launched for that, as none of the eight is the one to run it next to its lookups.
+      //
+      Context context;
+      const auto strand = make_strand(context);
 
-   auto resolver = std::make_unique<c_ares_async::resolver>(event_loop(strand), tls);
-   ASSERT_FALSE(resolver->set_servers(servers));
-   resolver->set_logger(logger(strand));
-   resolver->launch();
+      auto resolver = std::make_unique<c_ares_async::resolver>(backend_for(strand), tls);
+      ASSERT_FALSE(resolver->set_servers(servers));
+      resolver->set_logger(logger(strand));
+      resolver->launch();
 
-   constexpr int workers = 8;
-   int running = workers; // only ever touched in the strand
+      constexpr int workers = 8;
+      int running = workers; // only ever touched in the strand
 
-   const auto worker = [&](int first, int count) -> Task<tally> {
-      const auto result = co_await look_up(*resolver, strand, first, count);
-      if (--running == 0)
-      {
-         co_await resolver->join();
-         resolver.reset();
-      }
+      const auto worker = [&](int first, int count) -> Task<tally> {
+         const auto result = co_await look_up(*resolver, strand, first, count);
+         if (--running == 0)
+         {
+            co_await resolver->join();
+            resolver.reset();
+         }
 
-      co_return result;
-   };
+         co_return result;
+      };
 
-   std::vector<std::future<tally>> results;
-   for (int i = 0; i < workers; ++i)
-      results.push_back(spawn(strand, worker(i * names / workers, names / workers)));
+      std::vector<std::future<tally>> results;
+      for (int i = 0; i < workers; ++i)
+         results.push_back(spawn(strand, worker(i * names / workers, names / workers)));
 
-   ASSERT_TRUE(run(context));
+      ASSERT_TRUE(run(context));
 
-   tally total;
-   for (auto& result : results)
-      total += result.get();
+      tally total;
+      for (auto& result : results)
+         total += result.get();
 
-   EXPECT_EQ(resolver, nullptr);
-   expect_all_resolved(total);
+      EXPECT_EQ(resolver, nullptr);
+      expect_all_resolved(total);
+   });
 }
 
 TEST_P(Threads, UseManyResolversOnOneContextAtOnce)
 {
-   //
-   // Sixteen resolvers on a context that four threads run, each on a strand of its own and made,
-   // used and destroyed in a coroutine there. So they are made and destroyed on different threads
-   // at the same time as well, which is where c-ares' library initialization would race, had the
-   // resolver any part in it.
-   //
-   Context context;
+   on_the_tests_loop([&]<typename Context>(std::type_identity<Context>) {
+      //
+      // Sixteen resolvers on a context that four threads run, each on a strand of its own and made,
+      // used and destroyed in a coroutine there. So they are made and destroyed on different
+      // threads at the same time as well, which is where c-ares' library initialization would race,
+      // had the resolver any part in it.
+      //
+      Context context;
 
-   constexpr int resolvers = 16;
-   std::vector<std::future<tally>> results;
-   for (int i = 0; i < resolvers; ++i)
-   {
-      const auto strand = make_strand(context);
-      results.push_back(
-         spawn(strand, make_and_use(strand, i * names / resolvers, names / resolvers)));
-   }
+      constexpr int resolvers = 16;
+      std::vector<std::future<tally>> results;
+      for (int i = 0; i < resolvers; ++i)
+      {
+         const auto strand = make_strand(context);
+         results.push_back(
+            spawn(strand, make_and_use(strand, i * names / resolvers, names / resolvers)));
+      }
 
-   ASSERT_TRUE(run(context));
+      ASSERT_TRUE(run(context));
 
-   tally total;
-   for (auto& result : results)
-      total += result.get();
+      tally total;
+      for (auto& result : results)
+         total += result.get();
 
-   expect_all_resolved(total);
+      expect_all_resolved(total);
+   });
 }
 
 TEST_P(Threads, UseAResolverEachOnContextsOfTheirOwn)
 {
-   //
-   // The other way of putting threads to work: a context for every thread, run by that thread
-   // alone, with a resolver of its own. Nothing needs a strand here.
-   //
-   std::vector<std::optional<tally>> results(threads);
+   on_the_tests_loop([&]<typename Context>(std::type_identity<Context>) {
+      //
+      // The other way of putting threads to work: a context for every thread, run by that thread
+      // alone, with a resolver of its own. Nothing needs a strand here.
+      //
+      std::vector<std::optional<tally>> results(threads);
 
-   std::vector<std::thread> pool;
-   for (int i = 0; i < threads; ++i)
-      pool.emplace_back([&, i] {
-         Context context;
-         auto result =
-            spawn(context.get_executor(),
-                  make_and_use(context.get_executor(), i * names / threads, names / threads));
+      std::vector<std::thread> pool;
+      for (int i = 0; i < threads; ++i)
+         pool.emplace_back([&, i] {
+            Context context;
+            auto result =
+               spawn(context.get_executor(),
+                     make_and_use(context.get_executor(), i * names / threads, names / threads));
 
-         context.run_for(std::chrono::seconds(30));
-         if (!context.stopped())
-            return;
+            context.run_for(std::chrono::seconds(30));
+            if (!context.stopped())
+               return;
 
-         try
-         {
-            results[i] = result.get();
-         }
-         catch (const std::exception& error)
-         {
-            ADD_FAILURE() << error.what();
-         }
-      });
+            try
+            {
+               results[i] = result.get();
+            }
+            catch (const std::exception& error)
+            {
+               ADD_FAILURE() << error.what();
+            }
+         });
 
-   for (auto& thread : pool)
-      thread.join();
+      for (auto& thread : pool)
+         thread.join();
 
-   tally total;
-   for (const auto& result : results)
-   {
-      ASSERT_TRUE(result.has_value()) << "a context did not run out of work in time";
-      total += *result;
-   }
+      tally total;
+      for (const auto& result : results)
+      {
+         ASSERT_TRUE(result.has_value()) << "a context did not run out of work in time";
+         total += *result;
+      }
 
-   expect_all_resolved(total);
+      expect_all_resolved(total);
+   });
 }

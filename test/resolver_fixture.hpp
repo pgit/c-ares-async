@@ -23,6 +23,8 @@
 class resolver_fixture : public event_loop_fixture
 {
 protected:
+   explicit resolver_fixture(event_loop loop = test_event_loop()) : event_loop_fixture(loop) {}
+
    void SetUp() override { ASSERT_FALSE(resolver.set_servers(server.address())); }
 
    //

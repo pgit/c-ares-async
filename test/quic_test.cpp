@@ -76,9 +76,7 @@ protected:
       //
       destroy_resolver();
       server.shutdown();
-      context.restart();
-      context.run_for(std::chrono::seconds(10));
-      EXPECT_TRUE(context.stopped()) << "still running after 10s";
+      EXPECT_TRUE(drain(std::chrono::seconds(10))) << "still running after 10s";
 
       ::unsetenv("SSL_CERT_FILE");
       if (!trusted.empty())

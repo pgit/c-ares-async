@@ -37,9 +37,14 @@ using c_ares_async::errors::canceled;
 using results_type = c_ares_async::resolver::results_type;
 using lookup_result = std::tuple<error_code, results_type>;
 
+//
+// On Corosio's loop, whichever the run is on: stop tokens and corosio::timeout() are its.
+//
 class Corosio : public resolver_fixture
 {
 protected:
+   Corosio() : resolver_fixture(event_loop::corosio) {}
+
    void SetUp() override
    {
       resolver_fixture::SetUp();

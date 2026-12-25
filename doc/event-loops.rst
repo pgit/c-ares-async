@@ -120,9 +120,12 @@ the program's own, on any other event loop, does not: its constructor throws
 The tests
 ---------
 
-Most of the tests are the same on either event loop. A build has them on one of the two, Corosio's
-unless ``C_ARES_ASYNC_TEST_EVENT_LOOP`` is ``ASIO``, which the presets with ``asio`` in front say.
-:src:`test/event_loop_fixture.hpp` is where the two differ. What is about one of them only has a
+Most of the tests are the same on either event loop, and every build runs them on both. They are
+one program, ``c_ares_async_tests``, which has the resolver on the loop that the environment
+variable ``C_ARES_ASYNC_TEST_EVENT_LOOP`` says, ``COROSIO`` or ``ASIO``, and which ctest runs twice:
+the second time with ``asio/`` in front of the names, and the label ``asio`` (the first one has
+``corosio``). :src:`test/event_loop_fixture.hpp` is where the two differ. What is about one of them
+only, or about both at once, is in ``c_ares_async_tests_once``, which ctest runs once, and has a
 file of its own: :src:`test/corosio/stop_test.cpp` for stop tokens, ``corosio::timeout()`` and what
 happens to a context that goes first, and :src:`test/asio/capy_spawn_test.cpp` for completion tokens,
 associated executors and cancellation slots.
@@ -131,8 +134,7 @@ The fake DNS server is on Asio in both: it serves UDP, TCP and TLS, and a second
 would only be a second thing to keep right. The tests on Corosio step its ``asio::io_context`` and
 the resolver's ``corosio::io_context`` from the one thread that the test runs on, so they are as
 deterministic as with one. Its DNS over QUIC and DNS over HTTPS are anyhttp's server, on the
-resolver's loop: on Corosio's ``io_context``, or on Asio's, through anyhttp's ``asio_executor``. The
-presets ``asio-anyhttp`` and ``asio-anyhttp-asan`` have them on Asio's.
+resolver's loop: on Corosio's ``io_context``, or on Asio's, through anyhttp's ``asio_executor``.
 
 .. _event-loop-constraints:
 

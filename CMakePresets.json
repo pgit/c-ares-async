@@ -17,8 +17,7 @@
                 "C_ARES_ASYNC_ASIO_FLAGS": ""
             },
             "cacheVariables": {
-                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-                "C_ARES_ASYNC_TEST_EVENT_LOOP": "COROSIO"
+                "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
             }
         },
         {
@@ -103,10 +102,7 @@
         {
             "name": "with-asio",
             "hidden": true,
-            "description": "The tests with the resolver on Asio's event loop instead of Corosio's. The library is the same",
-            "cacheVariables": {
-                "C_ARES_ASYNC_TEST_EVENT_LOOP": "ASIO"
-            }
+            "description": "Nothing of its own any more: every tree runs the tests on Corosio's event loop and on Asio's"
         },
         {
             "name": "with-asio-tracking",

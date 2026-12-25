@@ -63,8 +63,13 @@ Task<int> throws()
 
 // --------------------------------------------------------------------------------------------------
 
+//
+// On Asio's loop, whichever the run is on: completion tokens are Asio's.
+//
 class CapySpawn : public resolver_fixture
 {
+protected:
+   CapySpawn() : resolver_fixture(event_loop::asio) {}
 };
 
 TEST_F(CapySpawn, IsAwaitedInACoroutineOfAsios)
@@ -87,7 +92,7 @@ TEST_F(CapySpawn, IsAwaitedInACoroutineOfAsios)
       co_return result;
    };
 
-   const auto [ec, endpoints] = ::run(context, lookup(server.address()));
+   const auto [ec, endpoints] = ::run(server_context, lookup(server.address()));
    EXPECT_FALSE(ec) << ec.message();
    EXPECT_THAT(endpoints, ElementsAre(endpoint("192.0.2.1", 443)));
 }
@@ -97,11 +102,11 @@ TEST_F(CapySpawn, TakesACallback)
    server.add_address("www.example.test", "192.0.2.1");
 
    std::optional<lookup_result> result;
-   capy_spawn(context.get_executor())(resolver.resolve("www.example.test", "443"),
-                                      [&](std::exception_ptr error, lookup_result found) {
-                                         EXPECT_FALSE(error);
-                                         result = std::move(found);
-                                      });
+   capy_spawn(server_context.get_executor())(resolver.resolve("www.example.test", "443"),
+                                             [&](std::exception_ptr error, lookup_result found) {
+                                                EXPECT_FALSE(error);
+                                                result = std::move(found);
+                                             });
 
    EXPECT_FALSE(result.has_value());
    ASSERT_TRUE(run_until([&] { return result.has_value(); }));
@@ -110,9 +115,9 @@ TEST_F(CapySpawn, TakesACallback)
 
 TEST_F(CapySpawn, TakesAnyOtherToken)
 {
-   auto future = capy_spawn(context.get_executor())(yields(42), asio::use_future);
-   auto done = capy_spawn(context.get_executor())(nothing(), asio::use_future);
-   capy_spawn(context.get_executor())(yields(1), asio::detached);
+   auto future = capy_spawn(server_context.get_executor())(yields(42), asio::use_future);
+   auto done = capy_spawn(server_context.get_executor())(nothing(), asio::use_future);
+   capy_spawn(server_context.get_executor())(yields(1), asio::detached);
 
    const auto ready = [](auto& future) {
       return future.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
@@ -127,7 +132,7 @@ TEST_F(CapySpawn, CompletesAFutureOnTheThreadOfTheContext)
    // use_future has an executor of its own, which is not to have the handler run on a thread of
    // Asio's: whoever runs the context until the future is ready would not hear of it.
    //
-   auto future = capy_spawn(context.get_executor())(
+   auto future = capy_spawn(server_context.get_executor())(
       yields(1),
       asio::use_future([](std::exception_ptr, int) { return std::this_thread::get_id(); }));
 
@@ -141,10 +146,10 @@ TEST_F(CapySpawn, StartsADeferredOperationOnlyWhenAskedTo)
 {
    server.add_address("www.example.test", "192.0.2.1");
 
-   auto operation = capy_spawn(context.get_executor())(resolver.resolve("www.example.test", "443"),
-                                                       asio::deferred);
+   auto operation = capy_spawn(server_context.get_executor())(
+      resolver.resolve("www.example.test", "443"), asio::deferred);
 
-   context.poll();
+   server_context.poll();
    EXPECT_THAT(server.queries(), IsEmpty()) << "nothing was asked for yet";
 
    std::optional<lookup_result> result;
@@ -158,8 +163,8 @@ TEST_F(CapySpawn, NeverCallsTheHandlerFromInside)
 {
    bool initiating = true;
    bool called = false;
-   asio::post(context, [&] {
-      capy_spawn(context.get_executor())(yields(1), [&](std::exception_ptr, int) {
+   asio::post(server_context, [&] {
+      capy_spawn(server_context.get_executor())(yields(1), [&](std::exception_ptr, int) {
          EXPECT_FALSE(initiating);
          called = true;
       });
@@ -170,13 +175,13 @@ TEST_F(CapySpawn, NeverCallsTheHandlerFromInside)
 
 TEST_F(CapySpawn, CallsTheHandlerOnItsOwnExecutor)
 {
-   const auto strand = asio::make_strand(context);
+   const auto strand = asio::make_strand(server_context);
    bool called = false;
-   capy_spawn(context.get_executor())(yields(1),
-                                      asio::bind_executor(strand, [&](std::exception_ptr, int) {
-                                         EXPECT_TRUE(strand.running_in_this_thread());
-                                         called = true;
-                                      }));
+   capy_spawn(server_context.get_executor())(
+      yields(1), asio::bind_executor(strand, [&](std::exception_ptr, int) {
+         EXPECT_TRUE(strand.running_in_this_thread());
+         called = true;
+      }));
    ASSERT_TRUE(run_until([&] { return called; }));
 }
 
@@ -185,14 +190,14 @@ TEST_F(CapySpawn, HandsOverWhatTheTaskThrows)
    const auto call = [](asio::any_io_executor executor) -> asio::awaitable<int> {
       co_return co_await capy_spawn(executor)(throws());
    };
-   EXPECT_THROW(::run(context, call(context.get_executor())), std::runtime_error);
+   EXPECT_THROW(::run(server_context, call(server_context.get_executor())), std::runtime_error);
 }
 
 TEST_F(CapySpawn, LetsTheHandlerThrowOutOfTheContext)
 {
-   capy_spawn(context.get_executor())(
+   capy_spawn(server_context.get_executor())(
       yields(1), [](std::exception_ptr, int) { throw std::runtime_error("by the handler"); });
-   EXPECT_THROW(context.run_for(std::chrono::seconds(5)), std::runtime_error);
+   EXPECT_THROW(server_context.run_for(std::chrono::seconds(5)), std::runtime_error);
 }
 
 // --------------------------------------------------------------------------------------------------
@@ -203,7 +208,7 @@ TEST_F(CapySpawn, CancelsALookupWithItsCancellationSlot)
 
    asio::cancellation_signal signal;
    std::optional<lookup_result> result;
-   capy_spawn(context.get_executor())(
+   capy_spawn(server_context.get_executor())(
       resolver.resolve("www.example.test", "443"),
       asio::bind_cancellation_slot(
          signal.slot(), [&](std::exception_ptr, lookup_result found) { result = found; }));
@@ -229,7 +234,7 @@ TEST_F(CapySpawn, IsCancelledByATerminalCancellationOnly)
    const auto lookup = [&](const std::string& host, asio::cancellation_type type) {
       asio::cancellation_signal signal;
       std::optional<lookup_result> result;
-      capy_spawn(context.get_executor())(
+      capy_spawn(server_context.get_executor())(
          resolver.resolve(host, "443"),
          asio::bind_cancellation_slot(
             signal.slot(), [&](std::exception_ptr, lookup_result found) { result = found; }));
@@ -251,7 +256,7 @@ TEST_F(CapySpawn, IsNotCancelledOnceItIsDone)
 
    asio::cancellation_signal signal;
    std::optional<lookup_result> result;
-   capy_spawn(context.get_executor())(
+   capy_spawn(server_context.get_executor())(
       resolver.resolve("www.example.test", "443"),
       asio::bind_cancellation_slot(
          signal.slot(), [&](std::exception_ptr, lookup_result found) { result = found; }));
@@ -263,10 +268,10 @@ TEST_F(CapySpawn, IsNotCancelledOnceItIsDone)
    // cancellation that got through to the resolver would take that with it.
    //
    std::optional<lookup_result> next;
-   capy_spawn(context.get_executor())(
+   capy_spawn(server_context.get_executor())(
       resolver.resolve("mail.example.test", "443"),
       [&](std::exception_ptr, lookup_result found) { next = found; });
-   context.poll_one();
+   server_context.poll_one();
    signal.emit(asio::cancellation_type::terminal);
 
    ASSERT_TRUE(run_until([&] { return next.has_value(); }));
@@ -283,7 +288,7 @@ TEST_F(CapySpawn, IsTimedOutByAsio)
          asio::cancel_after(std::chrono::milliseconds(50), asio::use_awaitable));
    };
 
-   const auto [ec, endpoints] = ::run(context, lookup(context.get_executor()));
+   const auto [ec, endpoints] = ::run(server_context, lookup(server_context.get_executor()));
    EXPECT_EQ(ec, canceled);
 }
 
@@ -299,7 +304,7 @@ TEST_F(CapySpawn, StopsARunThatIsDetachedWithASignal)
 
    asio::cancellation_signal stop;
    std::optional<error_code> ended;
-   capy_spawn(context.get_executor())(
+   capy_spawn(server_context.get_executor())(
       other.run(), asio::bind_cancellation_slot(
                       stop.slot(), [&](std::exception_ptr, c_ares_async::results<> result) {
                          ended = std::get<0>(result);

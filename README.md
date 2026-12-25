@@ -177,7 +177,6 @@ The library is a static one, or a shared one with `BUILD_SHARED_LIBS`. It asks f
 | `C_ARES_ASYNC_TLS` | `OpenSSL` | The TLS library to link, `OpenSSL` or `AWS-LC`. `ssl_ROOT` says where the latter is installed. |
 | `C_ARES_ASYNC_ANYHTTP` | `OFF` | Builds DNS over QUIC and DNS over HTTPS into the library: fetches and builds anyhttp, for its QUIC and its HTTP client. With OpenSSL only, for resolvers on Corosio's event loop or Asio's, and without install rules. See [doc/dns-over-quic.rst](doc/dns-over-quic.rst) and [doc/dns-over-https.rst](doc/dns-over-https.rst). |
 | `C_ARES_ASYNC_BUILD_TESTS` | top-level only | Builds the tests. Also off where `BUILD_TESTING` is. |
-| `C_ARES_ASYNC_TEST_EVENT_LOOP` | `COROSIO` | The event loop that the tests have the resolver on, `COROSIO` or `ASIO`. It makes no difference to the library. |
 | `C_ARES_ASYNC_BUILD_EXAMPLES` | top-level only | Builds the examples. |
 | `C_ARES_ASYNC_BUILD_DOCS` | top-level only | Builds the code of the guide, and adds the `docs` target where there is a `doxygen` and a `python3` to make them with. |
 | `C_ARES_ASYNC_INSTALL` | top-level only | Generates the install rules: the library, the headers and the CMake package. |
@@ -224,8 +223,9 @@ cmake --install build --prefix /usr/local
 ```
 
 The tests need no network. They ask a DNS server of their own, which runs in the test on the
-loopback interface and answers over UDP, TCP and TLS. The resolver is on Corosio's event loop in
-them, or on Asio's with `C_ARES_ASYNC_TEST_EVENT_LOOP=ASIO`; most of the tests are the same.
+loopback interface and answers over UDP, TCP and TLS. Most of them are the same on either event
+loop, and ctest runs them on both: on Corosio's, and again on Asio's with `asio/` in front of their
+names.
 [GoogleTest](https://github.com/google/googletest) is used where it is installed and fetched where
 it is not. Two of the tests build a project of their own, [`test/cmake_test`](test/cmake_test),
 against the installed library and against the source tree -- which is what keeps the CMake snippets
